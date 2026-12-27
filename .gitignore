@@ -1,0 +1,6 @@
+# Internal: business plan, server notes and concept pictures stay on the owner's PC
+/docs/BUILD-PLAN.md
+/design/
+.claude/
+.env*
+node_modules/

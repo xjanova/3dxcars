@@ -1,0 +1,36 @@
+<!doctype html><meta charset="utf-8"><title>carkit viewer</title><style>body{margin:0;overflow:hidden;background:#222}canvas{display:block}</style>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { makeLibrary, makePaint, makeEnv, PAINT } from './src/materials.js';
+const r = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+r.setPixelRatio(1); r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.05; r.shadowMap.enabled = true;
+document.body.append(r.domElement);
+const s = new THREE.Scene(); s.background = new THREE.Color('#3a3f58'); s.environment = makeEnv(r);
+const cam = new THREE.PerspectiveCamera(30, 1, .02, 200);
+const sun = new THREE.DirectionalLight('#fff3e0', 1.6); sun.position.set(4, 7, 3); sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048); Object.assign(sun.shadow.camera, { left: -4, right: 4, top: 4, bottom: -4 }); sun.shadow.bias = -.0004; s.add(sun);
+const fl = new THREE.Mesh(new THREE.CircleGeometry(40, 48), new THREE.MeshStandardMaterial({ color: '#565b75', roughness: .4, metalness: .2 })); fl.rotation.x = -Math.PI / 2; fl.receiveShadow = true; s.add(fl);
+const L = makeLibrary(); let root;
+const G = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+window.load = async (m, paint = 'silver', solid = false) => {
+  if (root) s.remove(root);
+  const g = await G.loadAsync('/models/' + m + '.glb?' + Date.now()); root = g.scene; s.add(root); window.root = root;
+  const pm = makePaint(PAINT[paint]); let tris = 0, draws = 0;
+  root.traverse(o => { if (!o.isMesh) return; const n = o.material.name; o.material = n === 'paint' ? pm : (L[n] || (console.warn('no material', n), L.plastic)); if (solid) o.material.side = 2; o.castShadow = !/glass|lens/i.test(n); o.receiveShadow = true; tris += o.geometry.index.count / 3; draws++; });
+  window.names = []; root.traverse(o => { if (o.isMesh && o.material.name === 'screen') { const g = o.geometry; g.computeBoundingBox(); } }); root.traverse(o => o.name && names.push(o.name)); render(); return { tris, draws };
+};
+window.render = () => { r.setSize(innerWidth, innerHeight); cam.aspect = innerWidth / innerHeight; cam.updateProjectionMatrix(); r.render(s, cam); };
+window.view = (az, el, d, t = [0, .7, 0], fov = 30) => { const a = az * Math.PI / 180, e = el * Math.PI / 180; cam.fov = fov; cam.position.set(t[0] + d * Math.cos(e) * Math.cos(a), t[1] + d * Math.sin(e), t[2] + d * Math.cos(e) * Math.sin(a)); cam.lookAt(...t); render(); };
+window.quad = (v) => { r.setSize(...size); r.setScissorTest(true); const w = size[0] / 2, h = size[1] / 2; v.forEach((a, i) => { const X = (i % 2) * w, Y = i < 2 ? h : 0; r.setViewport(X, Y, w, h); r.setScissor(X, Y, w, h); cam.aspect = w / h; if (a.length === 2) { cam.fov = 62; cam.position.set(...a[0]); cam.lookAt(...a[1]); } else { const [az, el, d, t = [0, .7, 0], f = 30] = a; const A = az * Math.PI / 180, e = el * Math.PI / 180; cam.fov = f; cam.position.set(t[0] + d * Math.cos(e) * Math.cos(A), t[1] + d * Math.sin(e), t[2] + d * Math.cos(e) * Math.sin(A)); cam.lookAt(...t); } cam.updateProjectionMatrix(); r.render(s, cam); }); r.setScissorTest(false); r.setViewport(0, 0, innerWidth, innerHeight); };
+window.size = [1400, 860];
+window.snap = async (n) => { const b = await new Promise(k => r.domElement.toBlob(k, 'image/jpeg', .86)); await fetch('/__shot?n=' + n, { method: 'POST', body: b }); return n; };
+window.eye = (p, t, fov = 60) => { cam.fov = fov; cam.position.set(...p); cam.lookAt(...t); render(); };
+window.pose = (o) => { for (const k in o) { const n = root.getObjectByName(k); if (!n) continue; const u = n.userData; if (!n._p) { n._p = n.position.clone(); n._q = n.quaternion.clone(); } n.quaternion.copy(n._q); n.position.copy(n._p); if (u.axis) n.quaternion.premultiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(...u.axis).normalize(), u.open * o[k] * Math.PI / 180)); if (u.slide) n.position.add(new THREE.Vector3(...u.slide).multiplyScalar(o[k])); } render(); };
+window.hide = (re, on = false) => { root.traverse(o => { if (re.test(o.name) || (o.isMesh && re.test(o.material.name))) o.visible = on; }); render(); };
+window.fl = fl; window.S = s; window.cam = cam; window.L = L; window.THREE = THREE; window.ready = true;
+window.npcMode = async () => { const { Npc } = await import('./src/npc.js'); if (root) s.remove(root); const n = new Npc(await G.loadAsync('/models/' + (new URLSearchParams(location.search).get('n') || 'npc_raw') + '.glb?' + Date.now())); root = n.root; s.add(root); window.npc = n; window.run = (sec) => { for (let i = 0; i < sec * 60; i++) n.update(1 / 60); }; };
+const q = new URLSearchParams(location.search); if (q.get('m') === 'npc') await npcMode(); else { await load(q.get('m') || 's7', q.get('p') || 'silver'); view(35, 12, 11); }
+addEventListener('resize', render);
+</script>

@@ -1,0 +1,7 @@
+node_modules/
+dist/
+.shots/
+tools/raw/
+tools/**/__pycache__/
+.removed-cars/
+.env*

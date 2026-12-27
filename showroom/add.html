@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#17132f">
+<meta name="robots" content="noindex">
+<title>ใส่รถที่ถ่ายจริง · 3DxCars</title>
+<link rel="stylesheet" href="./src/style.css">
+<link rel="stylesheet" href="./src/photo/add.css">
+</head>
+<body class="add">
+<header class="top"><a class="logo" href="./">3DxCars</a><h1>ใส่รถที่ถ่ายจริงลงลาน</h1><a class="ghost" href="./">กลับไปเดินชมลาน</a></header>
+<main>
+  <div id="left">
+    <section id="cars" class="panel box" hidden></section>
+    <section class="panel box"><h2>ข้อมูลรถ</h2><form id="info" autocomplete="off"></form></section>
+    <section class="panel box"><h2>รอบคัน</h2><p class="fine">วิดีโอเดินรอบรถ 1 รอบ ระบบเลือกภาพคมที่สุดให้ 48 มุม หรือเลือกภาพนิ่งหลายภาพเรียงตามชื่อไฟล์ก็ได้</p><div id="zSpin"></div></section>
+    <section class="panel box"><h2>ในรถ</h2><p class="fine">ภาพ 360 องศาแบบเต็มทรงกลม ที่นั่งละ 1 ภาพ ส่งออกเป็น JPG จากแอปของกล้องก่อน</p><div id="zIn"></div></section>
+    <section class="panel box"><h2>ภาพใกล้</h2><p class="fine">ภาพจากมือถือ ใส่ได้หมวดละหลายภาพ</p><div id="zShots"></div></section>
+    <section class="panel box"><h2>ลงลาน</h2><label class="ck"><input type="checkbox" id="ok"> <span>เบลอป้ายทะเบียน ใบหน้าคน และของส่วนตัวครบแล้ว</span></label><button class="gold" id="save">บันทึกและลงลาน</button><div id="st" role="status" aria-live="polite"></div></section>
+  </div>
+  <aside id="right" class="panel box">
+    <div id="which"></div>
+    <div id="stage"><canvas id="cv" width="960" height="540" aria-label="ภาพที่กำลังแก้"></canvas><p id="empty">ใส่วิดีโอหรือภาพทางซ้าย แล้วภาพจะขึ้นตรงนี้</p></div>
+    <div id="bar"></div>
+    <div id="tool"></div>
+    <div id="items"></div>
+  </aside>
+</main>
+<div id="modal" hidden></div>
+<script type="module" src="./src/photo/add.js"></script>
+</body>
+</html>
