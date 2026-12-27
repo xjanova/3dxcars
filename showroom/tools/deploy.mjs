@@ -34,7 +34,7 @@ if (!back) {
   if (tar.status !== 0) stop('tar failed: ' + tar.stderr);
   // Unpack beside the final name, so a broken upload never looks like a finished version.
   ssh(`set -e; mkdir -p ${rel}.part; tar -xzf - -C ${rel}.part; find ${rel}.part -type d -exec chmod 755 {} +; find ${rel}.part -type f -exec chmod 644 {} +; test -s ${rel}.part/index.html; mv ${rel}.part ${rel}`, tar.stdout);
-}
+} else if (ssh(`test -s ${rel}/index.html && echo yes || echo no`) !== 'yes') stop(`${tag} is not on the server. It has: ` + ssh(`ls ${env.DEPLOY_DIR}/releases`).split('\n').join(', '));
 ssh(`set -e; test -s ${rel}/index.html; cd ${env.DEPLOY_DIR}; test ! -e public_html -o -L public_html; ln -sfn releases/${tag} public_html.next; mv -T public_html.next public_html`);
 
 const live = await (await fetch(env.DEPLOY_URL + '/version.json?' + Date.now())).json().catch(() => ({}));
