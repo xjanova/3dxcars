@@ -3,4 +3,7 @@
 /design/
 .claude/
 .env*
+!.env.example
 node_modules/
+# Local database, uploads and logs of `npm run dev`
+/.dev/

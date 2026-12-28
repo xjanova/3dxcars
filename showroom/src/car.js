@@ -41,7 +41,7 @@ export class Car {
   constructor(app, data, spot) {
     this.app = app; this.d = data; this.spot = spot; this.root = new THREE.Group(); this.root.name = 'car_' + data.id;
     this.root.position.set(spot.x, DECK, spot.z); this.root.rotation.y = spot.yaw; this.lift = new THREE.Group(); this.root.add(this.lift);
-    this.paint = makePaint(PAINT[data.paint], app.tier); this.color = data.paint; this.parts = {}; this.liftY = 0; this.liftTo = 0; this.x = false; this.lights = false; this.power = false; this.busy = false; this.lib = { ...app.lib };
+    this.paint = makePaint(PAINT[data.paint] || PAINT.silver, app.tier); this.color = data.paint; this.parts = {}; this.liftY = 0; this.liftTo = 0; this.x = false; this.lights = false; this.power = false; this.busy = false; this.lib = { ...app.lib };
     if (data.hero) for (const k of OWN) this.lib[k] = app.lib[k].clone();
     this.half = new THREE.Vector3(2.4, 1, .98); this.fade = 1; this.shake = 0;
   }
@@ -55,7 +55,7 @@ export class Car {
   }
 
   async load() {
-    let g = (await this.app.gltf(this.d.id + (this.d.hero ? '_lod' : ''))).scene; this.dress(g);
+    let g = (await this.app.gltf(this.d.shape + (this.d.hero ? '_lod' : ''))).scene; this.dress(g);
     if (this.d.hero) g.traverse((o) => { if (o.isMesh && o.userData.mat === 'glass') o.material = this.lib.glassDark; });
     g = weld(g); this.base = g; this.lift.add(g);
     const b = new THREE.Box3().setFromObject(g), s = b.getSize(new THREE.Vector3()); if (this.root.rotation.y) { this.root.updateMatrixWorld(true); }
@@ -66,7 +66,7 @@ export class Car {
   /** full model with cabin, engine bay and running gear; loaded on approach */
   detail() {
     if (!this.d.hero) return Promise.resolve(); if (this.dp) return this.dp;
-    this.dp = this.app.gltf(this.d.id).then(async ({ scene: g }) => {
+    this.dp = this.app.gltf(this.d.shape).then(async ({ scene: g }) => {
       this.dress(g); this.nodes = {};
       g.traverse((o) => {
         if (!o.name || /_m$|_\d+$/.test(o.name)) return; this.nodes[o.name] = o; const u = o.userData;
@@ -94,7 +94,7 @@ export class Car {
   closeAll() { this.quiet = true; for (const n in this.parts) this.set(n, 0); this.quiet = false; sfx.shut(); this.setXray(false); this.setLights(false); this.setPower(false); this.liftTo = 0; }
 
   setLights(on) { this.lights = on; const L = this.lib; if (!this.d.hero) return; L.beam.emissiveIntensity = on ? 9 : 0; L.led.emissiveIntensity = on ? 5.2 : 2.4; L.tail.emissiveIntensity = on ? 4.4 : 1.6; L.amber.emissiveIntensity = on ? 1.4 : .35; }
-  setPower(on) { if (this.power === on) return; this.power = on; this.boot = 0; sfx.engine(on, this.d.id === 'trek'); this.lib.ambient && (this.lib.ambient.emissiveIntensity = on ? 3.4 : 1.6); this.app.wake(6); }
+  setPower(on) { if (this.power === on) return; this.power = on; this.boot = 0; sfx.engine(on, this.d.shape === 'trek'); this.lib.ambient && (this.lib.ambient.emissiveIntensity = on ? 3.4 : 1.6); this.app.wake(6); }
   setPaint(k) { const s = PAINT[k]; if (!s) return; this.color = k; this.tint = { c: new THREE.Color(s.color), m: s.metal, r: s.rough }; }
   setXray(on) {
     if (this.x === on || !this.full) { this.x = on && !!this.full; return; } this.x = on;
@@ -117,7 +117,7 @@ export class Car {
     this.boot = 1; this.drawScreens(0);
   }
   drawScreens(k) {
-    const ev = this.d.id === 's7', F = (g, s, w = 500) => { g.font = `${w} ${s}px Kanit, sans-serif`; };
+    const ev = this.d.shape === 's7', F = (g, s, w = 500) => { g.font = `${w} ${s}px Kanit, sans-serif`; };
     for (const { n, c, g, t } of this.scr || []) {
       const W = c.width, H = c.height; g.globalAlpha = 1; g.fillStyle = '#03050d'; g.fillRect(0, 0, W, H); g.textBaseline = 'middle';
       if (k <= .02) { g.fillStyle = 'rgba(150,170,230,.16)'; g.textAlign = 'center'; F(g, H * .10, 600); g.fillText(this.d.brand, W / 2, H / 2); t.needsUpdate = true; continue; }
@@ -127,7 +127,7 @@ export class Car {
         g.strokeStyle = '#ffc765'; g.lineWidth = 9; g.lineJoin = 'round'; g.beginPath(); g.moveTo(W * .52, H * .95); g.lineTo(W * .58, H * .62); g.lineTo(W * .74, H * .50); g.lineTo(W * .72, H * .30); g.lineTo(W * .90, H * .18); g.stroke(); g.fillStyle = '#7fe3ff'; g.beginPath(); g.arc(W * .58, H * .62, 14, 0, 7); g.fill();
         g.fillStyle = 'rgba(6,10,28,.86)'; g.fillRect(0, 0, W * .37, H); g.textAlign = 'left'; g.fillStyle = '#fff'; F(g, H * .062); g.fillText(ev ? 'พลังงาน' : 'น้ำมัน', 34, H * .10); F(g, H * .15, 600); g.fillStyle = '#ffd98c'; g.fillText(ev ? '86%' : '72%', 34, H * .24);
         g.fillStyle = 'rgba(255,255,255,.14)'; g.fillRect(34, H * .345, W * .30, 14); g.fillStyle = '#5fe0a8'; g.fillRect(34, H * .345, W * .30 * (ev ? .86 : .72), 14); g.fillStyle = '#cdd8ff'; F(g, H * .056, 400); g.fillText(ev ? 'ไปได้อีก 533 กม.' : 'ไปได้อีก 610 กม.', 34, H * .44);
-        g.fillStyle = '#fff'; F(g, H * .056, 400); g.fillText('แอร์  25°', 34, H * .62); g.fillText(ev ? 'ล็อกรถอัตโนมัติ เปิด' : 'เลขไมล์ 48,000 กม.', 34, H * .73); g.fillStyle = 'rgba(255,255,255,.10)'; g.fillRect(24, H * .83, W * .32, H * .12); g.fillStyle = '#fff'; F(g, H * .05, 500); g.fillText('นำทางไปโชว์รูม', 44, H * .89);
+        g.fillStyle = '#fff'; F(g, H * .056, 400); g.fillText('แอร์  25°', 34, H * .62); g.fillText(ev ? 'ล็อกรถอัตโนมัติ เปิด' : `เลขไมล์ ${(this.d.km || 0).toLocaleString('en-US')} กม.`, 34, H * .73); g.fillStyle = 'rgba(255,255,255,.10)'; g.fillRect(24, H * .83, W * .32, H * .12); g.fillStyle = '#fff'; F(g, H * .05, 500); g.fillText('นำทางไปโชว์รูม', 44, H * .89);
       } else {
         g.textAlign = 'center'; g.fillStyle = '#fff'; F(g, H * .46, 600); g.fillText('0', W / 2, H * .42); F(g, H * .12, 400); g.fillStyle = '#b9c8ff'; g.fillText('กม./ชม.', W / 2, H * .74); g.textAlign = 'left'; F(g, H * .15, 600); g.fillStyle = '#ffd98c'; g.fillText('P', 40, H * .24); g.fillStyle = '#5fe0a8'; F(g, H * .12, 500); g.fillText(ev ? '533 กม.' : '610 กม.', 40, H * .80); g.textAlign = 'right'; g.fillText(ev ? '86%' : '72%', W - 40, H * .80); g.fillStyle = '#fff'; F(g, H * .11, 400); g.fillText(ev ? 'พร้อมออกรถ' : '850 รอบ', W - 40, H * .24);
       }
@@ -178,7 +178,7 @@ export class Car {
     }
     if (Math.abs(this.liftY - this.liftTo) > .0005) { live = true; const d = this.liftTo - this.liftY; this.liftY += Math.sign(d) * Math.min(Math.abs(d), dt * Math.min(1.1, .10 + Math.abs(d) * 1.9)); }
     this.lift.position.y = this.liftY;
-    if (this.power && this.d.id === 'trek') { this.lift.rotation.x = Math.sin(performance.now() * .09) * .0006; live = true; }
+    if (this.power && this.d.shape === 'trek') { this.lift.rotation.x = Math.sin(performance.now() * .09) * .0006; live = true; }
     if (this.shadow) this.shadow.material.opacity = .92 * Math.max(.18, 1 - this.liftY * .55);
     if (this.tint) { const k = 1 - Math.exp(-dt * 6), P = this.paint, T = this.tint; P.color.lerp(T.c, k); P.metalness += (T.m - P.metalness) * k; P.roughness += (T.r - P.roughness) * k; live = true; if (Math.abs(P.color.r - T.c.r) + Math.abs(P.color.g - T.c.g) + Math.abs(P.color.b - T.c.b) < .004) { P.color.copy(T.c); this.tint = null; } }
     if (this.scr) { const to = this.power ? 1 : 0; this.sk ??= 0; if (this.sk !== to) { const o = this.sk; this.sk = to > o ? Math.min(1, o + dt * 1.4) : Math.max(0, o - dt * 3); this.st = (this.st || 0) + dt; if (this.st > .06 || this.sk === to) { this.st = 0; this.drawScreens(this.sk); } live = true; } }

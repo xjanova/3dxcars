@@ -67,5 +67,7 @@ export const CARS = [
   { id: 'van', brand: 'ORYN', model: 'VAN', isNew: false, year: 2022, kind: 'รถตู้', tags: ['รถตู้', 'ตู้', 'หลายคน', 'รับส่ง'], price: 780000, paint: 'white', at: 100, specs: ['รถตู้', 'มือสอง ปี 2022'], pitch: 'รถตู้หลังคาสูง ที่กว้าง เหมาะกับครอบครัวใหญ่หรือรับส่งค่ะ' },
 ];
 for (const c of CARS) { c.name = c.brand + ' ' + c.model; c.fin = finance(c.price, .2, 60, c.isNew ? RATE.new : RATE.used); c.cond = c.isNew ? 'รถใหม่ ปี ' + c.year : 'มือสอง ปี ' + c.year; }
+/** Platforms on the lot, 1 to 9: bearing from the middle, 0 = straight ahead. */
+export const SLOTS = [-100, -60, -20, 20, 60, 100, 140, 180, -140];
 export const COLOR_TH = { silver: 'เงิน', white: 'ขาว', navy: 'น้ำเงิน', red: 'แดง', black: 'ดำ', sky: 'ฟ้า', bronze: 'บรอนซ์' };
-export const TABS = [['ext', 'ภายนอก'], ['int', 'ภายใน'], ['bay', 'ห้องเครื่อง'], ['marks', 'รอยตำหนิ'], ['under', 'ใต้ท้องรถ']];
+export const TABS = [['ext', 'ภายนอก'], ['int', 'ภายใน'], ['cabin', 'รูปในรถ'], ['bay', 'ห้องเครื่อง'], ['marks', 'รอยตำหนิ'], ['under', 'ใต้ท้องรถ'], ['pics', 'รูปถ่าย']];

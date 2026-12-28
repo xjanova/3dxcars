@@ -11,8 +11,10 @@ import { Car } from './car.js';
 import { Npc } from './npc.js';
 import { Guide } from './guide.js';
 import { UI } from './ui.js';
-import { CARS } from './data.js';
-import { loadFilmed, FilmedCar, PhotoView } from './photo/filmed.js';
+import { CARS, SLOTS } from './data.js';
+import { loadLot, best } from './lot.js';
+import { ScannedCar } from './scanned.js';
+import { FilmedCar, PhotoView, VIEW } from './photo/filmed.js';
 import { sfx, voice } from './sfx.js';
 
 const $ = (s) => document.querySelector(s), clamp = (v, a, b) => Math.min(b, Math.max(a, v)), D2R = Math.PI / 180, wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a)), sm = (t) => t * t * t * (t * (t * 6 - 15) + 10);
@@ -33,34 +35,52 @@ class App {
   wake(s = 3.5) { this.active = Math.max(this.active, performance.now() + s * 1000); }
 
   async load() {
-    await loadFilmed(); const steps = 4 + CARS.length; let k = 0; const step = (t) => { k++; $('#lp').style.width = k / steps * 100 + '%'; if (t) $('#ls').textContent = t; }; const pause = () => new Promise((r) => setTimeout(r, 0));
+    this.source = await loadLot(); const lot = CARS.filter((c) => c.at !== null), spare = CARS.length > lot.length ? SLOTS.find((a) => !lot.some((c) => c.at === a)) : undefined, steps = 4 + lot.length; let k = 0; const step = (t) => { k++; $('#lp').style.width = k / steps * 100 + '%'; if (t) $('#ls').textContent = t; }; const pause = () => new Promise((r) => setTimeout(r, 0));
     await Promise.race([document.fonts?.load('600 40px Kanit', '3Dกข') ?? 0, new Promise((r) => setTimeout(r, 2500))]).catch(() => {});
     step('กำลังสร้างสถานีอวกาศ'); await pause();
-    const spots = this.spotList = CARS.map((c) => { const a = c.at * D2R, R = 14.4, x = Math.sin(a) * R, z = -Math.cos(a) * R, dx = -Math.sin(a), dz = Math.cos(a); return { x, z, yaw: Math.atan2(-dz, dx) + (c.at < 0 ? 1 : -1) * 36 * D2R, hexYaw: -a }; });
+    const spots = this.spotList = [...lot.map((c) => c.at), ...(spare === undefined ? [] : [spare])].map((at) => { const a = at * D2R, R = 14.4, x = Math.sin(a) * R, z = -Math.cos(a) * R, dx = -Math.sin(a), dz = Math.cos(a); return { at, x, z, yaw: Math.atan2(-dz, dx) + (at < 0 ? 1 : -1) * 36 * D2R, hexYaw: -a }; });
     const w = this.world = makeWorld(this.renderer, { tier: this.tier, spots }); this.scene.add(w.group); this.scene.background = w.sky; step('กำลังนำรถเข้าลาน'); await pause();
-    await Promise.all(CARS.map(async (d, i) => { const c = new (d.photo ? FilmedCar : Car)(this, d, spots[i]); await c.load(); this.cars[i] = c; this.scene.add(c.root); step(); }));
-    for (const c of this.cars) { if (!c.base) continue; const v = [c.lift.position.y]; c.shadow = contactShadow(this.renderer, c.base, 3.6, 6.8); c.lift.add(c.base); c.root.add(c.shadow); void v; }
-    this.obs = this.cars.map((c) => ({ x: c.root.position.x + Math.cos(c.spot.yaw) * c.cx, z: c.root.position.z - Math.sin(c.spot.yaw) * c.cx, c: Math.cos(c.spot.yaw), s: Math.sin(c.spot.yaw), hx: c.half.x + .05, hz: c.half.z + .05 }));
+    let bad = null; const got = await Promise.all(lot.map(async (d, i) => { try { return await this.make(d, spots[i]); } catch (e) { console.warn('car not shown', d.id, e); bad = e; d.at = null; } finally { step(); } })); this.cars = got.filter(Boolean); if (bad && !this.cars.length) throw bad; // one broken car never closes the lot
+    for (const c of this.cars) { this.scene.add(c.root); this.shade(c); } this.block();
     step('ผู้ช่วยขายกำลังมา'); const npc = new Npc(await this.gltf('npc'), { tier: this.tier }); this.scene.add(npc.root); this.ui = new UI(this); this.pv = new PhotoView(this); this.guide = new Guide(this, npc);
     this.composer = new EffectComposer(this.renderer, new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: this.msaa })); this.composer.addPass(new RenderPass(this.scene, this.camera)); this.bloom = new UnrealBloomPass(new THREE.Vector2(4, 4), .26, .5, 1.05); this.composer.addPass(this.bloom); this.composer.addPass(new OutputPass());
     this.takeThumbs(); this.resize(); this.placeCam(0, true); this.composer.render(); this.draw(); step('พร้อมแล้ว'); this.input(); voice.init();
-    const go = $('#go'); go.hidden = false; $('.bar').hidden = true; go.onclick = () => { sfx.unlock(); this.start(); }; if (Q.has('auto')) this.start(); else go.focus();
+    $('#lf').textContent = CARS.every((c) => c.sample) ? $('#lf').textContent : CARS.some((c) => c.sample) ? 'คันที่ติดป้ายตัวอย่างไม่ใช่รถขายจริง' : ''; const go = $('#go'); go.hidden = false; $('.bar').hidden = true; go.onclick = () => { sfx.unlock(); this.start(); }; if (Q.has('auto')) this.start(); else go.focus();
     // hero models load behind the title screen so the first visit to the car is instant
     if (this.tier > 1) for (const c of this.cars) if (c.d.hero) c.detail().catch(() => {});
+  }
+
+  async make(d, spot) { const c = new (d.scan ? ScannedCar : d.flat ? FilmedCar : Car)(this, d, spot); await c.load(); return c; }
+  /** soft shadow under a body; a slow scan calls this itself once it is there */
+  shade(c) { if (!c.base || c.shadow) return; c.shadow = contactShadow(this.renderer, c.base, 3.6, 6.8); c.lift.add(c.base); c.root.add(c.shadow); }
+  /** the footprints people walk around */
+  block() { this.obs = this.cars.map((c) => ({ x: c.root.position.x + Math.cos(c.spot.yaw) * c.cx, z: c.root.position.z - Math.sin(c.spot.yaw) * c.cx, c: Math.cos(c.spot.yaw), s: Math.sin(c.spot.yaw), hx: c.half.x + .05, hz: c.half.z + .05 })); }
+  /** A car without a platform of its own comes up on the spare one, or in place of the least interesting car. */
+  async summon(d) {
+    if (this.busy) return null; this.busy = true; this.ui.hint('กำลังนำรถขึ้นแท่น', 60000); this.wake(20);
+    try {
+      const spot = this.guest ||= this.spotList.find((s) => !this.cars.some((c) => c.spot === s)) || this.cars.find((c) => c.d === best(this.cars.map((x) => x.d)).at(-1))?.spot; if (!spot) return null; const c = await this.make(d, spot), old = this.cars.findIndex((x) => x.spot === spot);
+      if (old >= 0) { const o = this.cars[old]; if (this.cur === o) this.leave(true); this.cars.splice(old, 1); this.scene.remove(o.root); o.d.at = null; o.root.traverse((m) => { m.geometry?.dispose(); m.material?.uniforms?.map?.value?.dispose?.(); }); if (this.near === o) { this.near = null; this.ui.card(null); this.ui.enter(null); } }
+      d.at = spot.at; this.cars.push(c); this.scene.add(c.root); this.shade(c); this.block(); return c;
+    } catch (e) { console.warn('car not shown', d.id, e); return null; } finally { this.busy = false; this.ui.hint(''); }
   }
 
   takeThumbs() {
     const r = this.renderer, s = new THREE.Scene(), cam = new THREE.PerspectiveCamera(15, 16 / 9, .1, 60); s.environment = this.scene.environment; s.background = new THREE.Color('#4a3c86'); s.fog = new THREE.Fog('#4a3c86', 13, 24); const l = new THREE.DirectionalLight('#fff0dc', 1.6); l.position.set(5, 8, 5); s.add(l);
     const fl = new THREE.Mesh(new THREE.CircleGeometry(30, 40).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: '#3a3166', roughness: .4, metalness: .3 })); s.add(fl); r.setPixelRatio(1); r.setSize(640, 360, false); const sh = r.shadowMap.enabled; r.shadowMap.enabled = false;
-    for (const c of this.cars) { if (c.d.photo) { this.thumbs[c.d.id] = c.d.base + c.d.photo.thumb; continue; } const g = c.root, p = g.position.clone(), y = g.rotation.y; g.position.set(0, .01, 0); g.rotation.y = -.62; s.add(g); cam.position.set(1.2, 2.1, 12.6); cam.lookAt(0, c.half.y * .92, 0); cam.layers.enable(1); r.render(s, cam); this.thumbs[c.d.id] = r.domElement.toDataURL('image/webp', .86); g.position.copy(p); g.rotation.y = y; this.scene.add(g); }
-    r.shadowMap.enabled = sh; fl.geometry.dispose(); fl.material.dispose();
+    for (const c of this.cars) { if (c.d.thumb) continue; const g = c.root, p = g.position.clone(), y = g.rotation.y; g.position.set(0, .01, 0); g.rotation.y = -.62; s.add(g); cam.position.set(1.2, 2.1, 12.6); cam.lookAt(0, c.half.y * .92, 0); cam.layers.enable(1); r.render(s, cam); this.thumbs[c.d.id] = r.domElement.toDataURL('image/webp', .86); g.position.copy(p); g.rotation.y = y; this.scene.add(g); }
+    r.shadowMap.enabled = sh; fl.geometry.dispose(); fl.material.dispose(); for (const d of CARS) this.thumbs[d.id] ??= d.thumb || `./img/shape-${d.shape || 'city'}.svg`;
   }
 
   start() {
     if (this.started) return; this.started = true; $('#load').classList.add('out'); setTimeout(() => $('#load').remove(), 900); $('#hud').classList.remove('hidden'); $('#joy').hidden = !touch; this.last = performance.now(); requestAnimationFrame(this.raf); this.guide.goal.copy(this.guide.pos).set(.95, 0, 1.2);
-    const film = this.cars.find((c) => c.d.photo), ask = this.cars.find((c) => c.d.id === Q.get('car')); if (ask) { setTimeout(() => this.goto(ask.d.id), 700); return; }
-    setTimeout(() => { this.guide.say('สวัสดีค่ะ ยินดีต้อนรับสู่ 3DxCars เดินชมได้ตามสบายเลยนะคะ หรือให้พาไปดูก็ได้ค่ะ', { gesture: 'wai', choices: [['พาไปดู NEXARA S7', () => this.goto('s7')], ['พาไปดู VELORA TREK', () => this.goto('trek')], ...(film ? [[film.d.photo.sample ? 'ดูตัวอย่างรถถ่ายจริง' : 'ดูรถที่ถ่ายจริง', () => this.goto(film.d.id)]] : []), ['ขอเดินดูเอง', () => this.ui.hint(touch ? 'แตะพื้นเพื่อเดิน ลากเพื่อหันมอง' : 'กด W A S D เพื่อเดิน ลากเมาส์เพื่อหันมอง หรือคลิกพื้น', 8000)]] }); }, 700);
+    const id = Q.get('car'), go = this.top(3).map((d) => [`พาไปดู ${d.name}`, () => this.goto(d.id)]); if (id && CARS.some((c) => c.id === id)) { setTimeout(() => this.goto(id), 700); return; }
+    if (id) { setTimeout(() => this.guide.say('คันที่เปิดมาไม่อยู่ในลานแล้วค่ะ อาจขายไปแล้ว ลองดูคันอื่นก่อนได้นะคะ', { choices: go }), 700); return; }
+    setTimeout(() => { if (this.guide.spoke) return; this.guide.say('สวัสดีค่ะ ยินดีต้อนรับสู่ 3DxCars เดินชมได้ตามสบายเลยนะคะ หรือให้พาไปดูก็ได้ค่ะ', { gesture: 'wai', choices: [...go, ['ขอเดินดูเอง', () => this.ui.hint(touch ? 'แตะพื้นเพื่อเดิน ลากเพื่อหันมอง' : 'กด W A S D เพื่อเดิน ลากเมาส์เพื่อหันมอง หรือคลิกพื้น', 8000)]] }); }, 700);
   }
+
+  /** the cars worth showing first */
+  top(n, but) { return best().filter((d) => d !== but && this.cars.some((c) => c.d === d)).slice(0, n); }
 
   resize() {
     const w = this.w = innerWidth, h = this.h = innerHeight, d = Math.min(devicePixelRatio, this.dprMax) * [1, .85, .72, .6][this.level]; this.renderer.setPixelRatio(d); this.renderer.setSize(w, h, false); this.composer.setPixelRatio(d); this.composer.setSize(w, h); this.bloom.setSize(w * d * .5, h * d * .5); this.world.mirror.size(w * d, h * d); this.camera.aspect = w / h; this.oy = null; this.rect = null; if (this.pv) this.pv.dirty = true; if (this.ui) for (const b of this.ui.bb) b.w = 0; this.wake();
@@ -80,51 +100,58 @@ class App {
   lookAt(v) { const P = this.player; this.turnTo = Math.atan2(-(v.z - P.z), v.x - P.x); this.pitchTo = -.06; }
 
   // ---- navigation
-  goto(id) { const c = this.cars.find((x) => x.d.id === id); if (!c) return; this.ui.catalog(false); if (this.mode === 'inspect') { if (this.cur === c) return; this.leave(true); } c.detail().catch(() => {}); this.player.to = null; this.guide.lead(c); this.wake(20); }
+  async goto(id) {
+    let c = this.cars.find((x) => x.d.id === id); if (!c) { const d = CARS.find((x) => x.id === id); if (!d) return; if (!d.scan && !d.flat && !d.shape) return this.ui.facts(d); this.ui.catalog(false); c = await this.summon(d); if (!c) return this.guide.say('นำคันนี้ขึ้นแท่นไม่สำเร็จค่ะ ลองกดอีกครั้งนะคะ', { choices: [['ลองอีกครั้ง', () => this.goto(id)], ['ดูรายละเอียด', () => this.ui.facts(d)]] }); }
+    this.ui.catalog(false); if (this.mode === 'inspect') { if (this.cur === c) return; this.leave(true); } c.detail().catch(() => {}); this.player.to = null; this.guide.lead(c); this.wake(20);
+  }
   home() { if (this.mode === 'inspect') this.leave(true); this.ui.catalog(false); this.player.to = { x: 0, z: 4 }; this.guide.stay(); this.wake(10); }
 
   async inspect(c) {
     if (this.mode === 'inspect' || this.opening) return; this.opening = true; this.follow = false; this.player.to = null; this.ui.enter(null); this.wake(8);
     if (c.d.hero && !c.full) { this.ui.hint('กำลังโหลดรายละเอียดรถ', 60000); try { await c.detail(); } catch { this.ui.hint(''); this.opening = false; this.guide.say('โหลดรายละเอียดรถไม่สำเร็จค่ะ ตรวจอินเทอร์เน็ตแล้วลองกดอีกครั้งนะคะ', { choices: [['ลองอีกครั้ง', () => this.inspect(c)]] }); return; } this.ui.hint(''); }
     this.opening = false; this.mode = 'inspect'; document.body.classList.add('ins'); this.cur = c; this.near = null; this.ui.card(null); this.tab = 'ext'; c.want(true); const o = this.orb, q = this.camera.position.clone().sub(c.root.position).applyAxisAngle(new THREE.Vector3(0, 1, 0), -c.spot.yaw); o.az = o.taz = Math.atan2(q.z, q.x) / D2R; o.el = o.tel = 10; $('#joy').hidden = true; $('.mode').hidden = true;
-    if (c.d.photo) { this.fly = null; this.pv.open(c); this.setTab('ext', true); this.ui.hint(touch ? 'ลากเพื่อหมุนรถ ถ่างนิ้วเพื่อซูม' : 'ลากเพื่อหมุนรถ เลื่อนล้อเพื่อซูม', 6500); this.guide.film(c); return; }
+    if (!c.d.hero) { this.setTab('ext', true); this.ui.hint(touch ? 'ลากเพื่อหมุนรถ ถ่างนิ้วเพื่อซูม' : 'ลากเพื่อหมุนรถ เลื่อนล้อเพื่อซูม', 6500); this.guide.film(c); return; }
     this.setTab('ext', true); this.ui.hint(touch ? 'ลากเพื่อหมุนรถ แตะประตูหรือฝากระโปรงเพื่อเปิด' : 'ลากเพื่อหมุนรถ เลื่อนล้อเพื่อซูม คลิกประตูหรือฝากระโปรงเพื่อเปิด', 6500);
-    this.guide.say(c.d.hero ? 'หมุนดูรอบคันได้เลยค่ะ กดที่ประตู ฝากระโปรง หรือฝาท้ายเพื่อเปิดได้จริง หรือจะเข้าไปนั่งข้างในก็ได้นะคะ' : `คันนี้เป็นโมเดลโชว์ หมุนดูรอบคันได้ค่ะ ถ้าอยากเปิดดูข้างใน ลองคัน S7 หรือ TREK นะคะ`, { gesture: 'present', at: c.root.position, choices: c.d.hero ? [['เข้าไปนั่ง', () => this.setTab('int')], ['ดูห้องเครื่อง', () => this.setTab('bay')], ['ดูใต้ท้องรถ', () => this.setTab('under')]] : [] });
+    this.guide.say('หมุนดูรอบคันได้เลยค่ะ กดที่ประตู ฝากระโปรง หรือฝาท้ายเพื่อเปิดได้จริง หรือจะเข้าไปนั่งข้างในก็ได้นะคะ', { gesture: 'present', at: c.root.position, choices: [['เข้าไปนั่ง', () => this.setTab('int')], ['ดูห้องเครื่อง', () => this.setTab('bay')], ['ดูใต้ท้องรถ', () => this.setTab('under')]] });
   }
   leave(quiet) {
-    const c = this.cur; if (!c) return; const f = this.fit(); void f; this.ui.detail(c, null); if (this.pv.on) { this.pv.close(); this.ui.hint(''); } c.closeAll(); this.mode = 'walk'; document.body.classList.remove('ins'); this.cur = null; this.ui.spots([]); this.ui.tabs(false); this.ui.dock(); this.world.lamp.intensity = 0; const s = this.spotFront(c, 5.4 * this.back()), P = this.player; P.x = s.pos.x; P.z = s.pos.z; P.yaw = Math.atan2(s.dir.z, -s.dir.x); P.pitch = -.05; P.vx = P.vz = 0; this.turnTo = null; this.flyFrom(1.3); this.guide.mode = 'follow'; this.guide.goal.copy(this.guide.pos); $('#joy').hidden = !touch; $('.mode').hidden = false; if (!quiet) this.guide.say('อยากดูคันไหนต่อบอกได้เลยค่ะ'); this.wake(5);
+    const c = this.cur; if (!c) return; this.auto = false; for (const q of this.cars) q.root.visible = true; this.ui.detail(c, null); if (this.pv.on) { this.pv.close(); this.ui.hint(''); } c.closeAll(); this.mode = 'walk'; document.body.classList.remove('ins'); this.cur = null; this.ui.spots([]); this.ui.tabs(false); this.ui.dock(); this.world.lamp.intensity = 0; const s = this.spotFront(c, 5.4 * this.back()), P = this.player; P.x = s.pos.x; P.z = s.pos.z; P.yaw = Math.atan2(s.dir.z, -s.dir.x); P.pitch = -.05; P.vx = P.vz = 0; this.turnTo = null; this.flyFrom(1.3); this.guide.mode = 'follow'; this.guide.goal.copy(this.guide.pos); $('#joy').hidden = !touch; $('.mode').hidden = false; if (!quiet) this.guide.say('อยากดูคันไหนต่อบอกได้เลยค่ะ'); this.wake(5);
   }
   back() { return 1 + (this.fit() - 1) * .22; }
   fit() { const a = this.w / this.h; return a > 1.45 ? 1 : clamp(1.45 / a, 1, 2.3); }
 
+  /** photographs fill the screen on these tabs; everywhere else you see the car itself in 3D */
+  flatTab(c, t) { return !!c.d.flat || (!!c.d.photo && (VIEW[t] ? !!c.d.photo.shots[t]?.length : t === 'int' && !c.d.hero)); }
   setTab(t, quiet) {
-    const c = this.cur; if (!c) return; if (c.d.photo) return this.film(t, quiet); if (!c.d.hero) t = 'ext'; const was = this.tab; this.tab = t; if (!quiet) this.ui.hint(''); this.world.topMat.roughness = t === 'under' ? .62 : .20; const o = this.orb, H = c.d, k = this.fit(); this.ui.detail(c, null); this.ui.tabs(true, t, H.hero ? ['ext', 'int', 'bay', 'under'] : []); this.ui.spots((H.hot || []).filter((h) => h.tab === t)); this.wake(6); sfx.tap();
+    const c = this.cur; if (!c) return; if (!c.d.tabs.includes(t)) t = 'ext'; this.auto = false; if (this.flatTab(c, t)) return this.film(t, quiet); if (this.pv.on) this.pv.close(); const was = this.tab; this.tab = t; if (!quiet) this.ui.hint(''); this.world.topMat.roughness = t === 'under' ? .62 : .20; const o = this.orb, H = c.d, k = this.fit(); this.ui.detail(c, null); this.ui.tabs(true, t, H.tabs); this.ui.spots((H.hot || []).filter((h) => h.tab === t)); this.wake(6); sfx.tap();
     if (t !== 'under' && c.liftTo) { c.liftTo = 0; sfx.lift(); } if (was === 'int' && t !== 'int') { c.set('steer', 0); }
     const go = (az, el, d, T, min, max) => { o.taz = o.az + wrap((az - o.az) * D2R) / D2R; o.tel = el; o.td = d * k; o.tt.set(...T); o.min = min; o.max = max * k; };
     this.world.lamp.intensity = 0;
     if (t === 'ext') { go(34, 10, 6.6, [c.cx || 0, c.half.y * .88, 0], 3.3, 9.5); if (was === 'bay') c.set('hood', 0); }
-    if (t === 'bay') { c.set('hood', 1); go(H.bay.az, H.bay.el, H.bay.d, H.bay.t, .7, 4.2); this.world.lamp.intensity = 1.5; if (!quiet) this.guide.say(H.id === 's7' ? 'นี่คือห้องเครื่องของรถไฟฟ้าค่ะ เห็นมอเตอร์ ชุดควบคุมไฟ และน้ำหล่อเย็น กดที่จุดสีฟ้าดูทีละชิ้นได้เลย' : 'เครื่องดีเซล 2.0 เทอร์โบคู่ค่ะ กดที่จุดสีฟ้าดูทีละชิ้นได้เลย', { gesture: 'present', at: c.root.position }); }
+    if (t === 'bay') { c.set('hood', 1); go(H.bay.az, H.bay.el, H.bay.d, H.bay.t, .7, 4.2); this.world.lamp.intensity = 1.5; if (!quiet) this.guide.say(H.shape === 's7' ? 'นี่คือห้องเครื่องของรถไฟฟ้าค่ะ เห็นมอเตอร์ ชุดควบคุมไฟ และน้ำหล่อเย็น กดที่จุดสีฟ้าดูทีละชิ้นได้เลย' : `${H.engine ? `เครื่อง${H.fuel || ''} ${H.engine}` : 'นี่คือห้องเครื่อง'}ค่ะ กดที่จุดสีฟ้าดูทีละชิ้นได้เลย`, { gesture: 'present', at: c.root.position }); }
     if (t === 'under') { c.liftTo = 1.55; sfx.lift(); if (was === 'bay') c.set('hood', 0); c.doors(0); go(52, -17, 4.7, [0, 1.80, 0], 1.6, 6); this.world.lamp.intensity = 8; if (!quiet) this.guide.say('ยกรถให้ดูใต้ท้องแล้วค่ะ ลากหมุนดูได้ทุกด้าน', { gesture: 'present', at: c.root.position }); }
-    if (t === 'int') { if (was === 'bay') c.set('hood', 0); this.sit('driver', true); if (!quiet) this.guide.say(H.id === 's7' ? 'เชิญนั่งค่ะ ฝั่งคนขับอยู่ขวา ลากเพื่อหันมองรอบห้องโดยสารได้เลย' : 'เชิญนั่งค่ะ เบาะหนังสีน้ำตาล ลากเพื่อหันมองรอบห้องโดยสารได้เลย'); this.world.lamp.intensity = .55; }
+    if (t === 'int') { if (was === 'bay') c.set('hood', 0); this.sit('driver', true); if (!quiet) this.guide.say(`เชิญนั่งค่ะ ${H.hot.find((h) => h.id === 'seat')?.s || 'ฝั่งคนขับอยู่ขวา'} ลากเพื่อหันมองรอบห้องโดยสารได้เลย`); this.world.lamp.intensity = .55; }
     if (t !== 'int') this.flyFrom(1.35); this.ui.dock();
   }
-  /** tabs of a photographed car */
-  film(t, quiet) { const c = this.cur; if (!c.d.tabs.includes(t)) t = 'ext'; this.tab = t; this.ui.hint(''); this.ui.detail(c, null); this.ui.tabs(true, t, c.d.tabs); this.pv.tab(t); this.ui.spots(this.pv.spots()); this.ui.dock(); this.wake(6); sfx.tap(); if (!quiet) this.guide.film(c, t); }
+  /** tabs that show photographs */
+  film(t, quiet) { const c = this.cur; if (!this.pv.on) { if (this.tab === 'bay') c.set('hood', 0); c.liftTo = 0; this.world.lamp.intensity = 0; this.fly = null; this.pv.open(c); } this.tab = t; this.ui.hint(''); this.ui.detail(c, null); this.ui.tabs(true, t, c.d.tabs); this.pv.tab(t); this.ui.spots(this.pv.spots()); this.ui.dock(); this.wake(6); sfx.tap(); if (!quiet) this.guide.film(c, t); }
   sit(seat, enter) { const c = this.cur; this.seat = seat; const h = this.head; h.ty = 0; h.tp = seat === 'rear' ? -.10 : -.17; h.fov = this.w < this.h ? 78 : 64; if (enter) { h.yaw = 0; h.pitch = h.tp; c.set('doorFR', 1); this.flyFrom(2.3, c.d.door); clearTimeout(this.dt); this.dt = setTimeout(() => { if (this.cur === c && this.tab === 'int') { c.set('doorFR', 0); this.ui.dock(); } }, 2500); } else this.flyFrom(1.0); this.wake(5); }
 
-  state(k, c = this.cur) { if (c.d.photo) return false; return !!{ doors: () => c.anyDoor, hood: () => c.get('hood'), rear: () => c.get(c.d.rear), flap: () => c.get('flap'), windows: () => c.get('winFR'), lights: () => c.lights, xray: () => c.x, start: () => c.power, lift: () => c.liftTo > 0, steer: () => c.get('steer') !== 0, seat: () => c.get('seatR') > 0 }[k]?.(); }
+  state(k, c = this.cur) { if (!c.d.hero) return false; return !!{ doors: () => c.anyDoor, hood: () => c.get('hood'), rear: () => c.get(c.d.rear), flap: () => c.get('flap'), windows: () => c.get('winFR'), lights: () => c.lights, xray: () => c.x, start: () => c.power, lift: () => c.liftTo > 0, steer: () => c.get('steer') !== 0, seat: () => c.get('seatR') > 0 }[k]?.(); }
   act(k, c = this.cur, tap) {
-    if (!c) return; if (c.d.photo) return this.pv.act(k); this.wake(5); const on = !this.state(k, c); if (tap) sfx.tap();
+    if (!c) return; if (k === 'facts') { sfx.tap(); return this.ui.facts(c.d); } if (this.pv.on) return this.pv.act(k); this.wake(5); if (k === 'auto') { this.auto = !this.auto; sfx.tap(); return this.ui.dock(); } const on = !this.state(k, c); if (tap) sfx.tap();
     if (k === 'leave') return this.leave(); if (k === 'seatswap') { const l = ['driver', 'passenger', 'rear']; return this.sit(l[(l.indexOf(this.seat) + 1) % 3]); }
     if (k === 'doors') c.doors(on ? 1 : 0); if (k === 'hood') { c.set('hood', +on); if (on && this.tab === 'ext') this.orbitTo({ az: 34, el: 24 }); } if (k === 'rear') { c.set(c.d.rear, +on); if (on && this.tab === 'ext') this.orbitTo({ az: 155, el: 18 }); } if (k === 'flap') { c.set('flap', +on); if (on) this.orbitTo({ az: -128, el: 12, d: 4.4 }); }
-    if (k === 'windows') ['winFL', 'winFR', 'winRL', 'winRR'].forEach((w) => c.set(w, +on)); if (k === 'lights') c.setLights(on); if (k === 'xray') { c.setXray(on); if (on) this.guide.say(c.d.id === 's7' ? 'มองทะลุตัวถังเห็นมอเตอร์กับแบตเตอรี่ใต้พื้นรถค่ะ' : 'มองทะลุตัวถังเห็นเครื่องยนต์ เกียร์ และแชสซีส์ค่ะ'); } if (k === 'start') c.setPower(on);
+    if (k === 'windows') ['winFL', 'winFR', 'winRL', 'winRR'].forEach((w) => c.set(w, +on)); if (k === 'lights') c.setLights(on); if (k === 'xray') { c.setXray(on); if (on) this.guide.say(c.d.shape === 's7' ? 'มองทะลุตัวถังเห็นมอเตอร์กับแบตเตอรี่ใต้พื้นรถค่ะ' : 'มองทะลุตัวถังเห็นเครื่องยนต์ เกียร์ และแชสซีส์ค่ะ'); } if (k === 'start') c.setPower(on);
     if (k === 'lift') { if (on) return this.setTab('under'); return this.setTab('ext', true); } if (k === 'steer') { c.set('steer', on ? 1 : 0); } if (k === 'seat') { c.set('seatR', +on); c.set('seatL', +on); } this.ui.dock();
   }
   orbitTo({ az, el, d, t }) { const o = this.orb; if (az !== undefined) o.taz = o.az + wrap((az - o.az) * D2R) / D2R; if (el !== undefined) o.tel = el; if (d) o.td = d * Math.sqrt(this.fit()); if (t) o.tt.copy(t); this.slow = 1.2; this.wake(3); }
 
   focus(h) {
-    const c = this.cur; this.ui.detail(c, h); this.guide.say(h.say); if (this.pv.on) return this.pv.focus(h); if (this.tab !== 'int') { const o = this.orb; if (h.n) { const a = Math.atan2(h.n[2], h.n[0]) / D2R; if (Math.abs(wrap((a - o.az) * D2R)) > .9) this.orbitTo({ az: a + (a > 0 ? -18 : 18) }); } if (this.tab === 'bay') { o.tt.lerp(new THREE.Vector3(...h.p), .6); this.slow = 1; } } else { const e = new THREE.Vector3(...c.d.eye[this.seat]), v = new THREE.Vector3(...h.p).sub(e); this.head.ty = clamp(Math.atan2(-v.z, v.x), -2.4, 2.4); this.head.tp = Math.atan2(v.y, Math.hypot(v.x, v.z)); } this.wake(4);
+    const c = this.cur; if (h.near !== undefined) return this.pv.focus(h); this.ui.detail(c, h); this.guide.say(h.say); if (this.pv.on) return this.pv.focus(h); if (this.tab !== 'int') { const o = this.orb; if (h.n) { const a = Math.atan2(h.n[2], h.n[0]) / D2R; if (Math.abs(wrap((a - o.az) * D2R)) > .9) this.orbitTo({ az: a + (a > 0 ? -18 : 18) }); } if (this.tab === 'bay') { o.tt.lerp(new THREE.Vector3(...h.p), .6); this.slow = 1; } } else { const e = new THREE.Vector3(...c.d.eye[this.seat]), v = new THREE.Vector3(...h.p).sub(e); this.head.ty = clamp(Math.atan2(-v.z, v.x), -2.4, 2.4); this.head.tp = Math.atan2(v.y, Math.hypot(v.x, v.z)); } this.wake(4);
   }
+  /** the close picture behind a pin on the 3D car */
+  openShot(tab, i) { this.setTab(tab, true); if (this.pv.on) this.pv.photo(i); this.ui.dock(); }
   unfocus() { const c = this.cur; if (!c) return; this.ui.detail(c, null); if (this.pv.on) { this.pv.unzoom(); this.wake(); return; } this.head.fov = this.w < this.h ? 78 : 64; if (this.tab === 'bay') { this.orb.tt.set(...c.d.bay.t); this.orb.td = c.d.bay.d * this.fit(); } if (this.tab === 'ext' && this.zoomed) { this.orb.tt.set(c.cx || 0, c.half.y * .88, 0); this.orb.td = 6.6 * this.fit(); this.orb.min = 3.3; } if (this.tab === 'under' && this.zoomed) { this.orb.tt.set(0, 1.8, 0); this.orb.td = 4.7 * this.fit(); } this.zoomed = false; this.wake(); }
   zoom(h) { if (this.pv.on) return this.pv.zoom(h); const c = this.cur, o = this.orb; this.zoomed = true; if (this.tab === 'int') { this.head.fov = 34; this.wake(); return; } const p = c.lift.worldToLocal(c.point(h.p, h.node)); o.tt.copy(p); o.tt.y += this.tab === 'under' ? 1.55 : 0; o.min = .5; o.td = (this.tab === 'ext' ? 2.1 : this.tab === 'under' ? 1.9 : h.zoom || .9) * Math.sqrt(this.fit()); if (h.n) { const a = Math.atan2(h.n[2], h.n[0]) / D2R; o.taz = o.az + wrap((a + 14 - o.az) * D2R) / D2R; o.tel = 14; } this.slow = 1.2; this.wake(3); }
 
@@ -135,7 +162,7 @@ class App {
     el.addEventListener('pointermove', (e) => {
       const o = pts.get(e.pointerId); if (!o) { if (!touch) this.hover = [e.clientX, e.clientY]; return; } const dx = e.clientX - o[0], dy = e.clientY - o[1]; o[0] = e.clientX; o[1] = e.clientY; moved += Math.abs(dx) + Math.abs(dy); this.wake();
       if (pts.size === 2) { const [a, b] = [...pts.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]); if (pinch && this.mode === 'inspect') this.dolly(pinch / d, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2); pinch = d; return; } if (moved < 5) return; const k = touch ? 1.5 : 1, s = k * .0032;
-      if (this.mode === 'walk') { this.player.yaw += dx * s; this.player.pitch = clamp(this.player.pitch + dy * s, -.75, .6); this.turnTo = null; } else if (this.pv.on) this.pv.drag(dx, dy, k); else if (this.tab === 'int') { this.head.ty = clamp(this.head.ty + dx * s, -2.7, 2.7); this.head.tp = clamp(this.head.tp + dy * s, -1.15, .9); } else { this.slow = 0; this.orb.taz += dx * .30 * k; this.orb.tel = clamp(this.orb.tel + dy * .22 * k, this.tab === 'under' ? -26 : this.tab === 'bay' ? 12 : 1.5, this.tab === 'under' ? 24 : 78); }
+      if (this.mode === 'walk') { this.player.yaw += dx * s; this.player.pitch = clamp(this.player.pitch + dy * s, -.75, .6); this.turnTo = null; } else if (this.pv.on) this.pv.drag(dx, dy, k); else if (this.tab === 'int') { this.head.ty = clamp(this.head.ty + dx * s, -2.7, 2.7); this.head.tp = clamp(this.head.tp + dy * s, -1.15, .9); } else { this.slow = 0; if (this.auto) { this.auto = false; this.ui.dock(); } this.orb.taz += dx * .30 * k; this.orb.tel = clamp(this.orb.tel + dy * .22 * k, this.tab === 'under' ? -26 : this.tab === 'bay' ? 12 : 1.5, this.tab === 'under' ? 24 : 78); }
     });
     const up = (e) => { if (!pts.delete(e.pointerId)) return; pinch = 0; if (e.type === 'pointerup' && moved < 8 && performance.now() - t0 < 500 && !pts.size) this.tap(e.clientX, e.clientY); }; el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up); el.addEventListener('pointerleave', () => { this.hover = null; });
     el.addEventListener('wheel', (e) => { e.preventDefault(); if (this.mode === 'inspect') this.dolly(Math.exp(clamp(e.deltaY, -120, 120) * .0012), e.clientX, e.clientY); this.wake(); }, { passive: false });
@@ -154,7 +181,7 @@ class App {
     if (this.pv.on) { if (this.ui.panelOpen) this.unfocus(); return; }
     if (this.mode === 'inspect') {
       const c = this.cur, h = c.pick(r); if (!h) { if (this.ui.panelOpen) this.unfocus(); return; } const p = h.part || ''; this.wake(4);
-      if (/^(door|win)/.test(p)) { const n = 'door' + p.slice(-2); c.toggle(n); } else if (p === 'hood' || p === 'hatch' || p === 'tailgate' || p === 'flap') c.toggle(p); else if (p === 'steer') this.act('steer'); else if (/^seat/.test(p)) c.toggle(p); else if (/^screen/.test(p)) this.act('start'); else if (/^(wheel|hub)/.test(p) && this.tab === 'ext') { const w = c.d.hot.find((q) => q.id === 'wheel'); this.focus(w); } this.ui.dock(); return;
+      if (/^(door|win)/.test(p)) { const n = 'door' + p.slice(-2); c.toggle(n); } else if (p === 'hood' || p === 'hatch' || p === 'tailgate' || p === 'flap') c.toggle(p); else if (p === 'steer') this.act('steer'); else if (/^seat/.test(p)) c.toggle(p); else if (/^screen/.test(p)) this.act('start'); else if (/^(wheel|hub)/.test(p) && this.tab === 'ext') { const w = c.d.hot.find((q) => q.id === 'wheel'); if (w) this.focus(w); } this.ui.dock(); return;
     }
     const car = this.hitCar(r), o = r.ray.origin, d = r.ray.direction, t = d.y < -.01 ? -o.y / d.y : 1e9; this.player.to = null; this.follow = false; if (this.guide.mode === 'lead') this.guide.stay();
     if (car && car.d < t) { if (this.near === car.c) return this.inspect(car.c); const s = this.spotFront(car.c, 5.0 * this.back()); this.player.to = { x: s.pos.x, z: s.pos.z, look: car.c.root.position }; car.c.detail().catch(() => {}); sfx.tap(); return; }
@@ -178,10 +205,12 @@ class App {
     let near = null, nd = 1e9; const lim = 6.1 * this.back(); this.cars.forEach((q) => { const d = Math.hypot(q.root.position.x - P.x, q.root.position.z - P.z); q.dist = d; if (d < lim && d < nd) { nd = d; near = q; } if (q.d.hero) { if (d < 11 && !q.dp && !(performance.now() - q.failAt < 8000)) q.detail().catch(() => {}); q.want(d < 9.5); } }); if (near !== this.near) { this.near = near; this.ui.card(near); this.ui.enter(near); if (near) this.wake(4); }
   }
   orbit(dt) {
-    const o = this.orb, c = this.cur, k = 1 - Math.exp(-dt * (this.slow > 0 ? 3.6 : 11)); if (this.slow > 0) this.slow -= dt; o.az += (o.taz - o.az) * k; o.el += (o.tel - o.el) * k; o.d += (o.td - o.d) * k; o.t.lerp(o.tt, k); const V = this.view;
+    const o = this.orb, c = this.cur, k = 1 - Math.exp(-dt * (this.slow > 0 ? 3.6 : 11)); if (this.slow > 0) this.slow -= dt; if (this.auto) { o.taz += dt * (calm ? 12 : 26); this.wake(.5); } o.az += (o.taz - o.az) * k; o.el += (o.tel - o.el) * k; o.d += (o.td - o.d) * k; o.t.lerp(o.tt, k); const V = this.view;
     if (this.tab === 'int') { const h = this.head, q = 1 - Math.exp(-dt * 9); h.yaw += (h.ty - h.yaw) * q; h.pitch += (h.tp - h.pitch) * q; const e = new THREE.Vector3(...c.d.eye[this.seat]); if (this.seat !== 'rear') e.x += c.parts[this.seat === 'driver' ? 'seatR' : 'seatL'].v * -.15; const cp = Math.cos(h.pitch); V.t.set(e.x + Math.cos(h.yaw) * cp, e.y + Math.sin(h.pitch), e.z - Math.sin(h.yaw) * cp); c.lift.updateWorldMatrix(true, false); c.lift.localToWorld(V.t); V.p.copy(c.lift.localToWorld(e)); V.fov += (h.fov - V.fov) * q; V.near = .03; this.world.lamp.position.copy(V.p).y += .15; return; }
-    const a = o.az * D2R, e = o.el * D2R; V.t.copy(o.t); V.p.set(o.t.x + o.d * Math.cos(e) * Math.cos(a), o.t.y + o.d * Math.sin(e), o.t.z + o.d * Math.cos(e) * Math.sin(a)); c.root.updateWorldMatrix(true, false); c.root.localToWorld(V.t); c.root.localToWorld(V.p); V.p.y = Math.max(V.p.y, DECK + .22); V.fov += (36 - V.fov) * k; V.near = .06; const L = this.world.lamp; if (this.tab === 'bay') { L.position.set(1.7, 2.3, .3); c.root.localToWorld(L.position); } else if (this.tab === 'under') { L.position.set(.2, .35, 0); c.root.localToWorld(L.position); }
+    const a = o.az * D2R, e = o.el * D2R; V.t.copy(o.t); V.p.set(o.t.x + o.d * Math.cos(e) * Math.cos(a), o.t.y + o.d * Math.sin(e), o.t.z + o.d * Math.cos(e) * Math.sin(a)); c.root.updateWorldMatrix(true, false); c.root.localToWorld(V.t); c.root.localToWorld(V.p); V.p.y = Math.max(V.p.y, DECK + .22); this.clear(c, V.p); V.fov += (36 - V.fov) * k; V.near = .06; const L = this.world.lamp; if (this.tab === 'bay') { L.position.set(1.7, 2.3, .3); c.root.localToWorld(L.position); } else if (this.tab === 'under') { L.position.set(.2, .35, 0); c.root.localToWorld(L.position); }
   }
+  /** a neighbour standing between the eye and the car steps aside; on a phone the eye is far back, so this happens often */
+  clear(c, e) { const p = c.root.position, dx = p.x - e.x, dz = p.z - e.z, l = dx * dx + dz * dz || 1; for (const q of this.cars) { if (q === c) continue; const x = q.root.position.x - e.x, z = q.root.position.z - e.z, t = clamp((x * dx + z * dz) / l, 0, 1); q.root.visible = t > .8 || Math.hypot(x - dx * t, z - dz * t) > (q.root.visible ? 2.9 : 3.4); } }
   flyFrom(s, via) { if (calm) s *= .35; const C = this.camera, d = new THREE.Vector3(); C.getWorldDirection(d); this.fly = { t: 0, s, p: C.position.clone(), q: C.quaternion.clone(), fov: C.fov, via: via && this.cur.root.localToWorld(new THREE.Vector3(...via)) }; this.wake(s + 1); }
   placeCam(dt, init) {
     if (init) this.walk(0); const C = this.camera, V = this.view, m = new THREE.Matrix4(), q = new THREE.Quaternion(); m.lookAt(V.p, V.t, C.up); q.setFromRotationMatrix(m); let near = V.near || .1, fov = V.fov;

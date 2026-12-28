@@ -28,7 +28,8 @@ export function clean(j) {
   if (!c.brand || !c.model || !c.price) throw new Error('missing name or price'); if (!c.spin.closed) throw new Error('missing walkaround');
   if (c.was <= c.price) c.was = 0; return c;
 }
-export const frameName = (s, i) => `${s.pre}-${String(i).padStart(2, '0')}.${s.ext}`;
+/** a car from the database lists its frames; one on disk names them by number */
+export const frameName = (s, i) => s.files?.[i] ?? `${s.pre}-${String(i).padStart(2, '0')}.${s.ext}`;
 /** every picture a car needs */
 export function files(c) {
   const l = [c.thumb]; for (const s of [c.spin.closed, c.spin.open]) if (s) { l.push(s.atlas); for (let i = 0; i < s.n; i++) l.push(frameName(s, i)); }

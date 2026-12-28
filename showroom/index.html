@@ -18,7 +18,7 @@
   <header>
     <button class="logo" id="home" aria-label="กลับกลางลาน">3DxCars</button>
     <nav aria-label="เมนูหลัก"><button data-nav="new">รถใหม่</button><button data-nav="used">รถมือสอง</button><button data-nav="rent">เช่ารถ</button><button data-nav="consign">ฝากขาย</button><button data-nav="parts">อะไหล่</button></nav>
-    <div class="tools"><button class="ib" id="snd" aria-pressed="true" title="เสียง"></button><button class="ib" id="help" title="วิธีใช้"></button></div>
+    <div class="tools"><a class="toadm" href="./admin" title="หลังบ้าน เพิ่มและแก้ข้อมูลรถ">Admin</a><button class="ib" id="snd" aria-pressed="true" title="เสียง"></button><button class="ib" id="help" title="วิธีใช้"></button></div>
   </header>
   <div class="mode" role="tablist"><button id="mWalk" role="tab" aria-selected="true">เดินชมลาน</button><button id="mCat" role="tab" aria-selected="false">แคตตาล็อก</button></div>
   <aside id="card" class="panel" hidden></aside>
@@ -35,7 +35,7 @@
 </div>
 <section id="cat" hidden aria-label="แคตตาล็อก"></section>
 <div id="modal" hidden></div>
-<div id="load"><div class="lb"><div class="logo big">3DxCars</div><p id="ls">กำลังเตรียมลานจอด</p><div class="bar"><i id="lp"></i></div><button id="go" class="gold" hidden>เริ่มเดินชม</button><p class="fine" id="lf">รถ ราคา และผลตรวจในหน้านี้เป็นข้อมูลตัวอย่าง</p></div></div>
+<div id="load"><div class="lb"><div class="logo big">3DxCars</div><p id="ls">กำลังเตรียมลานจอด</p><div class="bar"><i id="lp"></i></div><button id="go" class="gold" hidden>เริ่มเดินชม</button><a class="ghost" href="./admin">หลังบ้าน (Admin)</a><p class="fine" id="lf">รถ ราคา และผลตรวจในหน้านี้เป็นข้อมูลตัวอย่าง</p></div></div>
 <script type="module" src="./src/main.js"></script>
 </body>
 </html>

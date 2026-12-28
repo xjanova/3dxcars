@@ -35,11 +35,29 @@ const stamp = {
   },
 };
 
+/** As on the live site (.htaccess): /admin opens the back office, /media holds the pictures it stores. */
+const media = path.resolve(import.meta.dirname, '../.dev/media'), TYPES = { '.webp': 'image/webp', '.jpg': 'image/jpeg', '.png': 'image/png', '.json': 'application/json' };
+const door = {
+  name: 'door',
+  apply: 'serve',
+  configureServer(s) {
+    s.middlewares.use((req, res, next) => {
+      if (/^\/admin\/?(\?|$)/.test(req.url)) req.url = req.url.replace(/^\/admin\/?/, '/admin.html');
+      if (!req.url.startsWith('/media/')) return next();
+      const file = path.join(media, decodeURIComponent(new URL(req.url, 'http://x').pathname.slice(7)));
+      if (!file.startsWith(media + path.sep) || !fs.statSync(file, { throwIfNoEntry: false })?.isFile()) { res.statusCode = 404; return res.end(); }
+      res.setHeader('Content-Type', TYPES[path.extname(file)] || 'application/octet-stream'); fs.createReadStream(file).pipe(res);
+    });
+  },
+};
+const back = { target: 'http://127.0.0.1:8377', changeOrigin: false };
+
 export default defineConfig({
   define: { __VERSION__: JSON.stringify(version) },
   base: './',
   root: import.meta.dirname,
-  plugins: [shots, stamp, cars(import.meta.dirname)],
-  server: { watch: { ignored: ['**/.shots/**', '**/.removed-cars/**', '**/tools/**'] } },
-  build: { target: 'es2022', chunkSizeWarningLimit: 900 },
+  plugins: [shots, stamp, door, cars(import.meta.dirname)],
+  server: { proxy: { '/api': back }, watch: { ignored: ['**/.shots/**', '**/.removed-cars/**', '**/tools/**'] } },
+  worker: { format: 'es' },
+  build: { target: 'es2022', chunkSizeWarningLimit: 900, rollupOptions: { input: { main: path.join(import.meta.dirname, 'index.html'), admin: path.join(import.meta.dirname, 'admin.html') } } },
 });

@@ -4,10 +4,13 @@ import * as THREE from 'three';
 import { DECK } from '../world.js';
 import { CARS, RATE, finance } from '../data.js';
 import { sfx } from '../sfx.js';
+import { apply, invert, link, share } from './place.js';
 import { clean, frameName, trackAt, SEATS, SHOTS, MAX_CARS } from './schema.js';
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v)), TAU = Math.PI * 2, wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a)), D2R = Math.PI / 180;
-const MISS = { ok: false, bad: true }, SPOT = [180, 140, -140], MARK = { bay: 'ห้องเครื่อง', marks: 'รอยตำหนิ', under: 'ใต้ท้องรถ' };
+const MISS = { ok: false, bad: true }, SPOT = [180, 140, -140];
+/** tabs that page through single photographs */
+export const VIEW = { ...SHOTS, cabin: 'รูปในรถ', pics: 'รูปถ่าย' };
 
 /** Reads public/cars and adds what is there to the lot. Never blocks the lot: no cars, or a broken one, just means fewer platforms. */
 export async function loadFilmed() {
@@ -16,12 +19,13 @@ export async function loadFilmed() {
   got.filter(Boolean).forEach((p, i) => { if (!CARS.some((c) => c.id === p.id)) CARS.push(entry(p, SPOT[i])); });
 }
 const row = (h) => [...(h.s ? [['รายละเอียด', h.s]] : []), ['ที่มา', 'จากภาพของรถคันนี้']], cut = (s) => (s.length > 26 ? s.slice(0, 25).trim() + '…' : s);
-function entry(p, at) {
-  const base = `./cars/${p.id}/`, hot = [], add = (tab, h, pos) => hot.push({ id: tab + hot.length, tab, t: h.t, s: cut(h.s), say: `${h.t} ${h.s}`.trim() + (h.warn ? ' จุดนี้อยากให้ดูให้ชัดก่อนตัดสินใจค่ะ' : ' ค่ะ'), rows: row(h), warn: h.warn, ...pos });
+/** A car shown by its own photographs. */
+export function entry(p, at, base = `./cars/${p.id}/`) {
+  const hot = [], add = (tab, h, pos) => hot.push({ id: tab + hot.length, tab, t: h.t, s: cut(h.s), say: `${h.t} ${h.s}`.trim() + (h.warn ? ' จุดนี้อยากให้ดูให้ชัดก่อนตัดสินใจค่ะ' : ' ค่ะ'), rows: row(h), warn: h.warn, ...pos });
   for (const k of ['closed', 'open']) for (const h of p.spin[k]?.hot || []) add('ext', h, { on: k, keys: h.keys });
-  for (const s of p.inside) for (const h of s.hot) add('int', h, { on: s.seat, u: h.u, v: h.v }); for (const k in SHOTS) p.shots[k].forEach((s, i) => s.hot.forEach((h) => add(k, h, { on: i, x: h.x, y: h.y })));
-  const tabs = ['ext', p.inside.length && 'int', p.shots.bay.length && 'bay', p.shots.marks.length && 'marks', p.shots.under.length && 'under'].filter(Boolean), name = `${p.brand} ${p.model}`;
-  return { id: p.id, brand: p.brand, model: p.model, name, hero: false, photo: p, base, tabs, isNew: p.isNew, year: p.year, km: p.km, kind: p.kind || 'รถยนต์', tags: p.kind && p.kind !== 'อื่นๆ' ? [p.kind.toLowerCase()] : [], price: p.price, was: p.was, at, colors: [], hot,
+  for (const s of p.inside) for (const h of s.hot) add('int', h, { on: s.seat, u: h.u, v: h.v }); for (const k in VIEW) link(p.shots[k] || []).forEach((s, i, l) => { s.hot.forEach((h) => add(k, h, { on: i, x: h.x, y: h.y })); s.near.forEach((j) => { const [x, y] = apply(l[j].at, .5, .5); hot.push({ id: k + hot.length, tab: k, t: cut(l[j].title || 'ดูใกล้ๆ'), s: 'ซูมเข้าไปดูชัดขึ้น', on: i, x: clamp(x, .05, .95), y: clamp(y, .05, .95), near: j }); }); });
+  const tabs = ['ext', p.inside.length && 'int', ...['cabin', 'bay', 'marks', 'under', 'pics'].filter((k) => p.shots[k]?.length)].filter(Boolean), name = `${p.brand} ${p.model}`.trim();
+  return { id: p.id, brand: p.brand, model: p.model, name, hero: false, flat: true, thumb: base + p.thumb, sample: p.sample, color: p.color, checks: [], pics: [], photo: p, base, tabs, isNew: p.isNew, year: p.year, km: p.km, kind: p.kind || 'รถยนต์', tags: p.kind && p.kind !== 'อื่นๆ' ? [p.kind.toLowerCase()] : [], price: p.price, was: p.was, at, colors: [], hot,
     specs: [p.sample ? 'ตัวอย่างจากภาพจำลอง' : 'ภาพถ่ายจากคันจริง', ...(p.color ? ['สี' + p.color.replace(/^สี/, '')] : []), ...p.specs].slice(0, 6), fin: finance(p.price, .2, 60, p.isNew ? RATE.new : RATE.used), cond: (p.isNew ? 'รถใหม่' : 'มือสอง') + (p.year ? ' ปี ' + p.year : ''),
     pitch: (p.sample ? 'ช่องนี้ไว้ใส่รถที่ถ่ายจริงค่ะ ตอนนี้ใส่ภาพจำลองไว้ให้ลองดูก่อน ' : '') + (p.pitch || (p.sample ? '' : `${name} คันนี้เป็นภาพถ่ายจากรถจริงทุกมุมค่ะ`)) };
 }
@@ -66,15 +70,35 @@ export class FilmedCar {
 export class PhotoView {
   constructor(app) { this.app = app; this.on = false; this.cv = document.createElement('canvas'); this.cv.id = 'pv'; this.cv.hidden = true; document.getElementById('vig').after(this.cv); this.g = this.cv.getContext('2d'); this.v = new THREE.Vector3(); }
 
-  open(c) { this.c = c; this.p = c.d.photo; this.on = true; this.imgs = new Map(); this.fail = new Map(); this.lost = -1e4; this.kind = 'closed'; this.f = this.tf = this.nearest(c.bearing(this.app.camera.position)); this.auto = 0; this.seat = this.p.inside[0]?.seat; this.i = {}; this.dirty = true; this.cam = { z: 1, x: 0, y: 0, tz: 1, tx: 0, ty: 0 }; this.gen = (this.gen || 0) + 1; }
+  open(c) { this.c = c; this.p = c.d.photo; this.on = true; this.imgs = new Map(); this.fail = new Map(); this.lost = -1e4; this.kind = 'closed'; this.f = this.tf = this.nearest(c.bearing?.(this.app.camera.position) ?? 0); this.auto = 0; this.seat = this.p.inside[0]?.seat; this.i = {}; this.dirty = true; this.cam = { z: 1, x: 0, y: 0, tz: 1, tx: 0, ty: 0 }; this.gen = (this.gen || 0) + 1; }
   close() { if (!this.on) return; this.on = false; clearTimeout(this.again); this.again = 0; this.cv.hidden = true; this.gen++; for (const e of this.imgs.values()) e.im.src = ''; this.imgs = new Map(); this.freePano(); this.hud(false); }
   freePano() { if (this.pano) { this.pano.mat.map?.dispose(); this.pano.mat.map = null; this.pano.file = null; } }
-  nearest(a) { const n = this.p.spin.closed.n; return ((a / TAU * n) % n + n) % n; }
+  nearest(a) { const n = this.p.spin.closed?.n || 1; return ((a / TAU * n) % n + n) % n; }
   get spin() { return this.p.spin[this.kind]; }
   get shot() { return this.p.shots[this.app.tab]?.[this.i[this.app.tab] || 0]; }
+  get list() { return this.p.shots[this.t] || []; }
+  /** size on screen of a single picture that is not zoomed */
+  fitOf(s) { const W = this.app.w, H = this.app.h, b = Math.min(W / s.w, H / s.h, (W < H ? .62 : .68) * H / s.h); return { w: s.w * b, h: s.h * b }; }
+  /** zoom of a close picture : zoom of the wide one, when both show things equally large */
+  ratio(wide, near) { const R = this.fitOf(wide), r = this.fitOf(near); return Math.sqrt(share(near.at) * R.w * R.h / (r.w * r.h)); }
+  /** Goes on in the close picture, or back in the wide one, at the same spot and size. A bay is deep, so the two never line up everywhere: they fade over each other. */
+  hop(j) {
+    const l = this.list, i = this.i[this.t] || 0, A = l[i], B = l[j], down = B.up === i, k = down ? this.ratio(A, B) : 1 / this.ratio(B, A), a = this.fitOf(A), b = this.fitOf(B), c = this.cam, q = apply(down ? invert(B.at) : A.at, .5 - c.x / a.w, .5 - c.y / a.h); c.x = c.tx = (.5 - q[0]) * b.w; c.y = c.ty = (.5 - q[1]) * b.h; c.z *= k; c.tz = Math.max(1, c.tz * k);
+    this.fade = { i, down, t: 0 }; this.i[this.t] = j; this.rect = { ...this.rect, ...b }; this.hold(); this.peek(B); this.caption(); this.dirty = true; const u = this.app.ui; u.detail(this.c, null); u.spots(this.spots()); u.dock(); this.app.wake(1);
+  }
+  /** close pictures of this one load before somebody zooms in */
+  peek(s) { for (const j of s.near.slice(0, 4)) this.img(this.list[j].file); }
+  /** zoomed in over a close picture: carry on in that one */
+  ladder() {
+    const s = this.shot, c = this.cam; if (!this.zin || this.fade || !s?.near.length) return; const r = this.fitOf(s), x = .5 - c.x / r.w, y = .5 - c.y / r.h; let best = null, d = .4;
+    for (const j of s.near) { const B = this.list[j], k = this.ratio(s, B); if (c.z * k < .8 || c.tz * k < .8) continue; const [u, v] = apply(invert(B.at), x, y), e = Math.max(Math.abs(u - .5), Math.abs(v - .5)); if (e < d && this.img(B.file, true).ok) { d = e; best = j; } } if (best !== null) this.hop(best);
+  }
+  /** flies to a close picture somebody tapped */
+  enter(j) { const s = this.shot, B = this.list[j]; if (!s || B?.up !== (this.i[this.t] || 0)) return; const c = this.cam, r = this.fitOf(s), [x, y] = apply(B.at, .5, .5); this.img(B.file, true); this.zin = true; c.tz = clamp(1 / this.ratio(s, B), 1.01, 40); c.tx = (.5 - x) * r.w; c.ty = (.5 - y) * r.h; this.dirty = true; this.app.wake(3); sfx.tap(); }
+  caption() { const l = this.list, p = this.shot; this.app.ui.hint([p.title || VIEW[this.t], p.note].filter(Boolean).join(' · ') + (l.length > 1 ? ` (${l.indexOf(p) + 1}/${l.length})` : ''), 60000); }
 
   tab(t) {
-    this.t = t; this.dirty = true; Object.assign(this.cam, { z: 1, x: 0, y: 0, tz: 1, tx: 0, ty: 0 }); this.cv.hidden = t === 'int'; this.auto = 0; if (t === 'ext') this.fill(); if (t === 'int') { this.sit(this.seat); } else this.freePano(); if (SHOTS[t]) this.photo(this.i[t] || 0); this.hud(true);
+    this.t = t; this.dirty = true; Object.assign(this.cam, { z: 1, x: 0, y: 0, tz: 1, tx: 0, ty: 0 }); this.cv.hidden = t === 'int'; this.auto = 0; if (t === 'ext') this.fill(); if (t === 'int') { this.sit(this.seat); } else this.freePano(); if (VIEW[t]) this.photo(this.i[t] || 0); this.hud(true);
   }
   hud() { document.body.classList.toggle('pv', this.on); }
 
@@ -88,7 +112,7 @@ export class PhotoView {
   fill() {
     const s = this.spin, gen = this.gen, k = this.kind; this.img(s.atlas, true); const go = () => { if (gen !== this.gen || this.t !== 'ext' || this.kind !== k) return; let busy = 0; for (const e of this.imgs.values()) if (!e.ok && !e.bad) busy++; const at = Math.round(this.f); if (performance.now() - this.lost < 4000) return this.later(); if (!this.imgs.has(s.atlas)) this.img(s.atlas); for (let r = 0; r <= s.n / 2 && busy < 4; r++) for (const d of r ? [r, -r] : [0]) { const f = frameName(s, ((at + d) % s.n + s.n) % s.n); if (!this.imgs.has(f)) { this.img(f); busy++; } } }; this.next = go; go();
   }
-  photo(i) { const t = this.app.tab, l = this.p.shots[t]; if (!l?.length) return; i = (i + l.length) % l.length; this.i[t] = i; this.next = null; Object.assign(this.cam, { tz: 1, tx: 0, ty: 0, z: 1, x: 0, y: 0 }); this.img(l[i].file, true); if (l.length > 1) this.img(l[(i + 1) % l.length].file); this.dirty = true; const p = l[i]; this.app.ui.hint([p.title || MARK[t], p.note].filter(Boolean).join(' · ') + (l.length > 1 ? ` (${i + 1}/${l.length})` : ''), 60000); this.app.ui.spots(this.spots()); }
+  photo(i) { const t = this.app.tab, l = this.p.shots[t]; if (!l?.length) return; i = (i + l.length) % l.length; this.i[t] = i; this.next = null; this.fade = null; this.zin = false; Object.assign(this.cam, { tz: 1, tx: 0, ty: 0, z: 1, x: 0, y: 0 }); this.img(l[i].file, true); if (l.length > 1) this.img(l[(i + 1) % l.length].file); this.dirty = true; this.peek(l[i]); this.caption(); this.app.ui.spots(this.spots()); }
 
   sit(seat) {
     const a = this.app, s = this.p.inside.find((x) => x.seat === seat) || this.p.inside[0]; if (!s) return; this.seat = a.seat = s.seat; const P = this.pano ||= this.sphere(), h = a.head; h.yaw = h.ty = 0; h.pitch = h.tp = a.w < a.h ? -.12 : -.24; h.fov = a.w < a.h ? 78 : 68; P.cam.fov = h.fov; P.mesh.rotation.y = s.yaw * D2R - Math.PI / 2; P.s = s; const full = a.tier > 1 && a.renderer.capabilities.maxTextureSize >= 6144, big = s.file, gen = this.gen, L = new THREE.TextureLoader(), put = (t, f) => { if (gen !== this.gen || this.t !== 'int' || P.s !== s || (P.file === big && f !== big)) { t.dispose(); return; } t.colorSpace = THREE.SRGBColorSpace; t.generateMipmaps = false; t.minFilter = THREE.LinearFilter; t.wrapS = THREE.RepeatWrapping; P.mat.map?.dispose(); const had = !!P.mat.map; P.mat.map = t; P.mat.color.set('#fff'); if (!had) P.mat.needsUpdate = true; P.file = f; this.dirty = true; a.wake(1); };
@@ -107,36 +131,38 @@ export class PhotoView {
     const a = this.app, c = this.cam; this.dirty = true; if (this.t === 'int') { const s = k * .0021 * a.head.fov / 60; a.head.ty += dx * s; a.head.tp = clamp(a.head.tp + dy * s, -1.35, 1.35); return; }
     if (this.t === 'ext' && c.tz < 1.02) { this.auto = 0; this.tf += dx * k * this.spin.n / Math.min(a.w, 1300) * 1.15; return; } c.tx += dx / c.tz; c.ty += dy / c.tz; this.hold();
   }
-  dolly(k, x, y) { const c = this.cam, a = this.app; this.dirty = true; if (this.t === 'int') { a.head.fov = clamp(a.head.fov * k, 24, 84); return; } const was = c.tz; c.tz = clamp(c.tz / k, 1, 6); if (x !== undefined) { const r = this.rect, ox = x - r.cx, oy = y - r.cy; c.tx += ox / c.tz - ox / was; c.ty += oy / c.tz - oy / was; } this.auto = 0; this.hold(); }
+  dolly(k, x, y) { const c = this.cam, a = this.app; this.dirty = true; if (this.t === 'int') { a.head.fov = clamp(a.head.fov * k, 24, 84); return; } const flat = VIEW[this.t] && this.shot; this.zin = k < 1; if (flat && k > 1 && c.tz <= 1.001 && !this.fade && flat.up !== undefined) this.hop(flat.up); const was = c.tz; c.tz = clamp(c.tz / k, 1, flat ? Math.max(6, ...flat.near.map((j) => 1.1 / this.ratio(flat, this.list[j]))) : 6); if (x !== undefined) { const r = this.rect, ox = x - r.cx, oy = y - r.cy; c.tx += ox / c.tz - ox / was; c.ty += oy / c.tz - oy / was; } this.auto = 0; this.hold(); }
   hold() { const c = this.cam, r = this.rect; if (!r) return; const a = this.app, mx = Math.max(0, (r.w * c.tz - a.w) / 2 / c.tz) + (c.tz > 1 ? r.w * .08 : 0), my = Math.max(0, (r.h * c.tz - a.h) / 2 / c.tz) + (c.tz > 1 ? r.h * .16 : 0); if (c.tz <= 1.001 && this.t === 'ext') { c.tx = c.ty = 0; return; } c.tx = clamp(c.tx, -mx, mx); c.ty = clamp(c.ty, -my, my); }
 
   act(k) {
     const a = this.app, c = this.c; if (k === 'leave') return a.leave(); if (k === 'open') { if (!this.p.spin.open) return; const n0 = this.spin.n; this.kind = this.kind === 'open' ? 'closed' : 'open'; this.f = this.tf = this.f / n0 * this.spin.n; this.kind === 'open' ? sfx.open() : sfx.shut(); this.img(this.spin.atlas, true); this.fill(); a.ui.detail(c, null); a.ui.spots(this.spots()); }
-    if (k === 'auto') { this.auto = this.auto ? 0 : 1; sfx.tap(); } if (k === 'seatswap') { const l = this.p.inside; sfx.tap(); a.ui.detail(c, null); this.sit(l[(l.findIndex((s) => s.seat === this.seat) + 1) % l.length].seat); a.ui.hint(SEATS[this.seat], 2500); } if (k === 'prev' || k === 'next') { sfx.tap(); a.ui.detail(c, null); this.photo((this.i[this.t] || 0) + (k === 'next' ? 1 : -1)); } if (k === 'fit') { Object.assign(this.cam, { tz: 1, tx: 0, ty: 0 }); a.head.fov = a.w < a.h ? 78 : 68; } this.dirty = true; a.wake(4); a.ui.dock();
+    if (k === 'auto') { this.auto = this.auto ? 0 : 1; sfx.tap(); } if (k === 'seatswap') { const l = this.p.inside; sfx.tap(); a.ui.detail(c, null); this.sit(l[(l.findIndex((s) => s.seat === this.seat) + 1) % l.length].seat); a.ui.hint(SEATS[this.seat], 2500); } if (k === 'prev' || k === 'next') { sfx.tap(); a.ui.detail(c, null); this.photo((this.i[this.t] || 0) + (k === 'next' ? 1 : -1)); } if (k === 'wide' && this.shot?.up !== undefined && !this.fade) { sfx.tap(); this.zin = false; this.hop(this.shot.up); Object.assign(this.cam, { tz: 1, tx: 0, ty: 0 }); } if (k === 'fit') { this.zin = false; Object.assign(this.cam, { tz: 1, tx: 0, ty: 0 }); a.head.fov = a.w < a.h ? 78 : 68; } this.dirty = true; a.wake(4); a.ui.dock();
   }
   buttons() {
-    const t = this.t, B = []; if (t === 'ext') { if (this.p.spin.open) B.push(['open', 'door', this.kind === 'open' ? 'ดูแบบปิด' : 'เปิดประตู', this.kind === 'open']); B.push(['auto', 'spin', 'หมุนเอง', !!this.auto]); } if (t === 'int' && this.p.inside.length > 1) B.push(['seatswap', 'swap', 'ย้ายที่นั่ง']); if (SHOTS[t] && this.p.shots[t].length > 1) B.push(['prev', 'prev', 'ภาพก่อน'], ['next', 'next', 'ภาพถัดไป']); B.push(['fit', 'fit', 'พอดีจอ']); return B;
+    const t = this.t, B = []; if (t === 'ext') { if (this.p.spin.open) B.push(['open', 'door', this.kind === 'open' ? 'ดูแบบปิด' : 'เปิดประตู', this.kind === 'open']); B.push(['auto', 'spin', 'หมุนเอง', !!this.auto]); } if (t === 'int' && this.p.inside.length > 1) B.push(['seatswap', 'swap', 'ย้ายที่นั่ง']); if (VIEW[t] && this.p.shots[t].length > 1) B.push(['prev', 'prev', 'ภาพก่อน'], ['next', 'next', 'ภาพถัดไป']); if (VIEW[t] && this.shot?.up !== undefined) B.push(['wide', 'fit', 'ถอยดูกว้าง']); else B.push(['fit', 'fit', 'พอดีจอ']); return B;
   }
 
   focus(h) {
-    const a = this.app; this.dirty = true; if (h.keys) { const n = this.spin.n, now = ((this.f % n) + n) % n; this.auto = 0; const best = [...h.keys].sort((p, q) => Math.hypot(p[1] - .5, p[2] - .5) - Math.hypot(q[1] - .5, q[2] - .5))[0]; if (!trackAt(h.keys, now, n)) { let d = best[0] - now; d -= Math.round(d / n) * n; this.tf = this.f + d; } }
+    const a = this.app; this.dirty = true; if (h.near !== undefined) return this.enter(h.near); if (h.keys) { const n = this.spin.n, now = ((this.f % n) + n) % n; this.auto = 0; const best = [...h.keys].sort((p, q) => Math.hypot(p[1] - .5, p[2] - .5) - Math.hypot(q[1] - .5, q[2] - .5))[0]; if (!trackAt(h.keys, now, n)) { let d = best[0] - now; d -= Math.round(d / n) * n; this.tf = this.f + d; } }
     else if (h.u !== undefined) { const v = this.ray(h.u, h.v, this.v); a.head.ty = a.head.yaw + wrap(Math.atan2(-v.x, -v.z) - a.head.yaw); a.head.tp = Math.asin(clamp(v.y, -1, 1)); } a.wake(3);
   }
   zoom(h) { const c = this.cam, r = this.rect; this.dirty = true; this.app.wake(3); if (this.t === 'int') { this.app.head.fov = 34; return; } const n = this.spin?.n, q = h.keys ? trackAt(h.keys, this.tf, n) || h.keys[0].slice(1) : [h.x, h.y]; c.tz = 2.6; c.tx = (.5 - q[0]) * r.w; c.ty = (.5 - q[1]) * r.h; if (h.keys) this.tf = Math.round(this.tf); this.hold(); }
-  unzoom() { Object.assign(this.cam, { tz: 1, tx: 0, ty: 0 }); if (this.t === 'int') this.app.head.fov = this.app.w < this.app.h ? 78 : 68; this.dirty = true; }
+  unzoom() { this.zin = false; Object.assign(this.cam, { tz: 1, tx: 0, ty: 0 }); if (this.t === 'int') this.app.head.fov = this.app.w < this.app.h ? 78 : 68; this.dirty = true; }
 
   // ---- per frame
   update(dt) {
     const a = this.app, h = a.head, c = this.cam, k = 1 - Math.exp(-dt * 11), K = a.keys, key = (K.has('tr') || K.has('r') ? 1 : 0) - (K.has('tl') || K.has('l') ? 1 : 0); let live = !!key; if (key) a.wake(.3);
     if (this.t === 'int') { const q = 1 - Math.exp(-dt * 10), P = this.pano, o = [h.yaw, h.pitch, P.cam.fov]; h.ty -= key * dt * 1.3; h.yaw += (h.ty - h.yaw) * q; h.pitch += (h.tp - h.pitch) * q; P.cam.fov += (h.fov - P.cam.fov) * q; live = Math.abs(h.yaw - o[0]) + Math.abs(h.pitch - o[1]) > 1e-5 || Math.abs(P.cam.fov - o[2]) > .002; P.cam.aspect = a.w / a.h; P.cam.rotation.set(h.pitch, h.yaw, 0, 'YXZ'); P.cam.updateProjectionMatrix(); P.cam.updateMatrixWorld(); if (live) { this.dirty = true; a.wake(.3); } return; }
     if (this.t === 'ext') { if (key) this.auto = 0; this.tf += dt * this.spin.n * (this.auto ? 1 / 14 : key / 7); const o = this.f; this.f += (this.tf - this.f) * k; if (Math.abs(this.f - o) > 1e-4) live = true; }
-    for (const [v, t] of [['z', 'tz'], ['x', 'tx'], ['y', 'ty']]) { const d = c[t] - c[v]; if (Math.abs(d) > 1e-4) { c[v] += d * k; live = true; } } if (live) { this.dirty = true; a.wake(.3); }
+    for (const [v, t] of [['z', 'tz'], ['x', 'tx'], ['y', 'ty']]) { const d = c[t] - c[v]; if (Math.abs(d) > 1e-4) { c[v] += d * k; live = true; } } if (this.fade) { this.fade.t += dt / .42; live = true; if (this.fade.t >= 1) this.fade = null; } if (VIEW[this.t]) this.ladder(); if (live) { this.dirty = true; a.wake(.3); }
   }
   draw() {
     const a = this.app; if (!this.dirty) return; this.dirty = false; if (this.t === 'int') { const r = a.renderer; r.setRenderTarget(null); r.setClearColor('#17112f', 1); r.clear(); r.render(this.pano.scene, this.pano.cam); return; }
     const W = a.w, H = a.h, d = Math.min(devicePixelRatio, 2), cv = this.cv, g = this.g; if (cv.width !== Math.round(W * d) || cv.height !== Math.round(H * d)) { cv.width = Math.round(W * d); cv.height = Math.round(H * d); } g.setTransform(d, 0, 0, d, 0, 0); g.fillStyle = '#17112f'; g.fillRect(0, 0, W, H); const e = g.createRadialGradient(W / 2, H * .5, 0, W / 2, H * .5, Math.max(W, H) * .7); e.addColorStop(0, '#3a2a6e'); e.addColorStop(1, '#130d28'); g.fillStyle = e; g.fillRect(0, 0, W, H); g.imageSmoothingQuality = 'high';
-    const ext = this.t === 'ext', s = ext ? this.spin : this.shot; if (!s) return; const tall = W < H, fitK = Math.min(W / s.w, H / s.h), cov = Math.max(W / s.w, H / s.h), b = ext ? Math.min(cov, fitK * (tall ? 1.3 : 1.12)) : Math.min(fitK, (tall ? .62 : .68) * H / s.h), w = s.w * b, h = s.h * b, c = this.cam, cx = W / 2, cy = H * (tall ? .47 : ext ? .44 : .47); this.rect = { cx, cy, w, h }; const z = c.z, x = cx + c.x * z - w * z / 2, y = cy + c.y * z - h * z / 2, ww = w * z, hh = h * z;
-    let drawn = false; if (ext) { const n = s.n, i = ((Math.round(this.f) % n) + n) % n, im = this.imgs.get(frameName(s, i)), at = this.imgs.get(s.atlas); if (im?.ok) { g.drawImage(im.im, x, y, ww, hh); drawn = true; } else { if (!im && at?.ok) this.next?.(); if (at?.ok) { const cw = at.im.width / s.cols, ch = at.im.height / s.rows; g.drawImage(at.im, (i % s.cols) * cw + 1, Math.floor(i / s.cols) * ch + 1, cw - 2, ch - 2, x, y, ww, hh); drawn = true; } } } else { const im = this.img(s.file, true); if (im.ok) { g.drawImage(im.im, x, y, ww, hh); drawn = true; } }
+    const ext = this.t === 'ext', s = ext ? this.spin : this.shot; if (!s) return; const tall = W < H, fitK = Math.min(W / s.w, H / s.h), cov = Math.max(W / s.w, H / s.h), b = ext ? Math.min(cov, fitK * (tall ? 1.3 : 1.12)) : this.fitOf(s).w / s.w, w = s.w * b, h = s.h * b, c = this.cam, cx = W / 2, cy = H * (tall ? .47 : ext ? .44 : .47); this.rect = { cx, cy, w, h }; const z = c.z, x = cx + c.x * z - w * z / 2, y = cy + c.y * z - h * z / 2, ww = w * z, hh = h * z;
+    let drawn = false; if (ext) { const n = s.n, i = ((Math.round(this.f) % n) + n) % n, im = this.imgs.get(frameName(s, i)), at = this.imgs.get(s.atlas); if (im?.ok) { g.drawImage(im.im, x, y, ww, hh); drawn = true; } else { if (!im && at?.ok) this.next?.(); if (at?.ok) { const cw = at.im.width / s.cols, ch = at.im.height / s.rows; g.drawImage(at.im, (i % s.cols) * cw + 1, Math.floor(i / s.cols) * ch + 1, cw - 2, ch - 2, x, y, ww, hh); drawn = true; } } } else { const im = this.img(s.file, true), f = this.fade, o = f && this.list[f.i], u = o && this.img(o.file); if (u?.ok && im.ok) { // both in the frame of the one we are going to, the close one on top
+      const v = this.fitOf(o), k = f.down ? 1 / this.ratio(o, s) : this.ratio(s, o), q = apply(f.down ? s.at : invert(o.at), .5 - c.x / w, .5 - c.y / h), W2 = v.w * z * k, H2 = v.h * z * k, e = f.t * f.t * (3 - 2 * f.t), put = [[o, () => g.drawImage(u.im, cx - q[0] * W2, cy - q[1] * H2, W2, H2)], [s, () => g.drawImage(im.im, x, y, ww, hh)]]; if (!f.down) put.reverse(); put[0][1](); g.globalAlpha = f.down ? e : 1 - e; put[1][1](); g.globalAlpha = 1; drawn = true;
+    } else if (im.ok) { g.drawImage(im.im, x, y, ww, hh); drawn = true; } }
     if (!drawn) { g.fillStyle = 'rgba(255,255,255,.72)'; g.font = '500 18px Kanit, sans-serif'; g.textAlign = 'center'; g.fillText('กำลังโหลดภาพ', cx, cy); return; }
     // soft edges where the picture does not reach the screen edge
     const m = ext ? .10 : .02, soft = (x0, y0, x1, y1, rx, ry, rw, rh) => { const q = g.createLinearGradient(x0, y0, x1, y1); q.addColorStop(0, 'rgba(30,21,60,1)'); q.addColorStop(1, 'rgba(30,21,60,0)'); g.fillStyle = q; g.fillRect(rx, ry, rw, rh); }; if (ext) { if (y > 1) soft(0, y, 0, y + hh * m, x - 1, y - 1, ww + 2, hh * m + 1); if (y + hh < H - 1) soft(0, y + hh, 0, y + hh * (1 - m), x - 1, y + hh * (1 - m), ww + 2, hh * m + 1); if (x > 1) soft(x, 0, x + ww * m * .6, 0, x - 1, y - 1, ww * m * .6 + 1, hh + 2); if (x + ww < W - 1) soft(x + ww, 0, x + ww * (1 - m * .6), 0, x + ww * (1 - m * .6), y - 1, ww * m * .6 + 1, hh + 2); } else { g.strokeStyle = 'rgba(219,208,255,.5)'; g.lineWidth = 1.5; g.strokeRect(x, y, ww, hh); }

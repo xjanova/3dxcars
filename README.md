@@ -7,20 +7,28 @@
 ![ลานเดินชมรถ](docs/showroom-preview.jpg)
 
 - หมุนรถรอบคัน เปิดประตู ฝากระโปรง ฝาท้าย เข้าไปนั่งในรถ ดูห้องเครื่องและใต้ท้อง
-- ช่องสำหรับรถที่ถ่ายจริง ใช้วิดีโอมือถือเดินรอบคันกับภาพ 360 ในรถ
+- หลังบ้านที่ `/admin` เพิ่มรถจากมือถือ: ถ่ายรอบคัน แล้วระบบสร้างรถ 3 มิติจากรูปให้เอง
+- ปักตำหนิบนตัวรถ ถ่ายซ่อมเฉพาะด้านที่ยังไม่ชัด และซูมห้องเครื่องได้ลึกจากรูปหลายระยะ
+- ข้อมูลรถเก็บใน MySQL หรือ MariaDB
 - แคตตาล็อก คำนวณค่างวด และแชทถามตอบ
 - ใช้ได้ทั้งคอมพิวเตอร์และมือถือ
 
 รถ ราคา ดอกเบี้ย และผลตรวจทั้งหมดเป็นข้อมูลตัวอย่าง ยังไม่ได้เปิดขายจริง
 
+**หลังบ้านยังไม่มีรหัสผ่าน** ใครเปิดหน้านี้ได้ก็แก้ข้อมูลได้ ปิดได้ด้วย `ADMIN_OPEN=false`
+
 ## รันบนเครื่อง
 
+ต้องมี Node 22.12 ขึ้นไป PHP 8.3 Composer และ MySQL 8 (บน Windows ลง [Laragon](https://laragon.org) ตัวเดียวได้ครบสามอย่างหลัง)
+
 ```powershell
-cd showroom
+cd server
+composer install
+cd ../showroom
 npm install
 npm run dev
 ```
 
-แล้วเปิด http://localhost:5273 รายละเอียดทั้งหมดอยู่ใน [showroom/README.md](showroom/README.md)
+คำสั่งสุดท้ายเปิดฐานข้อมูล หลังบ้าน และลานให้พร้อมกัน แล้วเปิด http://localhost:5273 หรือ http://localhost:5273/admin รายละเอียดทั้งหมดอยู่ใน [showroom/README.md](showroom/README.md)
 
-สร้างด้วย [three.js](https://threejs.org) และ Vite ฟอนต์ Kanit (SIL Open Font License)
+สร้างด้วย [three.js](https://threejs.org), Vite และ Laravel ฟอนต์ Kanit (SIL Open Font License)

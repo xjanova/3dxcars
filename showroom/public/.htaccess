@@ -1,4 +1,15 @@
-Options -Indexes
+Options -Indexes -MultiViews
+
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  # Pages use addresses next to their own, so /admin/ would look for its files one level too deep.
+  RewriteRule ^admin/$ /admin [R=301,L]
+  RewriteRule ^admin$ admin.html [L]
+  RewriteRule ^api(/.*)?$ api.php [L]
+  # What staff upload: pictures, shapes and the last good list of cars. Nothing else in there may be served, let alone run.
+  RewriteRule ^media/(?!lot\.json$|[a-z0-9/]+\.(webp|3dx)$) - [F]
+</IfModule>
+
 AddType model/gltf-binary .glb
 AddType image/webp .webp
 AddType font/woff2 .woff2
@@ -12,9 +23,10 @@ AddDefaultCharset utf-8
   Header always set X-Content-Type-Options "nosniff"
   Header always set X-Frame-Options "SAMEORIGIN"
   Header always set Referrer-Policy "strict-origin-when-cross-origin"
-  Header always set Permissions-Policy "camera=(), geolocation=(), microphone=(self)"
-  # wasm-unsafe-eval: the mesh decoder is WebAssembly. blob: = textures unpacked from .glb files.
-  Header always set Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' data: blob:; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'"
+  Header always set Permissions-Policy "camera=(self), geolocation=(), microphone=(self), gyroscope=(self), accelerometer=(self), magnetometer=(self), screen-wake-lock=(self)"
+  # wasm-unsafe-eval: the mesh decoder is WebAssembly. blob: = textures unpacked from .glb files, a video picked in the back office.
+  # sketchfab.com: the back office looks there for the exact model; only its search and its small pictures.
+  Header always set Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://media.sketchfab.com; media-src 'self' blob:; connect-src 'self' data: blob: https://api.sketchfab.com; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'"
 
   # Files that point at other files must never be stale.
   <FilesMatch "\.(html|json)$">
@@ -28,7 +40,7 @@ AddDefaultCharset utf-8
   <FilesMatch "-[A-Za-z0-9_-]{8}\.(js|css|woff2)$">
     Header set Cache-Control "public, max-age=31536000, immutable"
   </FilesMatch>
-  <FilesMatch "\.webp$">
+  <FilesMatch "\.(webp|3dx)$">
     Header set Cache-Control "public, max-age=86400"
   </FilesMatch>
 </IfModule>
