@@ -21,8 +21,39 @@ class Pictures
 
     public function store(Car $car, UploadedFile $file, int $maxSide = self::MAX_SIDE): CarFile
     {
-        ini_set('memory_limit', '256M'); // a 16-megapixel picture needs 64 MB open, twice while it is resized
         $this->needRoom();
+
+        return $this->write($car, $this->open($file, $maxSide));
+    }
+
+    /** The shop's own picture for number plates. See-through parts stay see-through. */
+    public function logo(UploadedFile $file): array
+    {
+        $image = $this->open($file, 1024);
+        $dir = config('lot.media_dir').'/shop';
+        is_dir($dir) || @mkdir($dir, 0755, true);
+        $name = Str::lower(Str::random(16)).'.webp';
+        imagepalettetotruecolor($image);
+        imagesavealpha($image, true);
+        if (! imagewebp($image, "$dir/$name.part", 90) || ! filesize("$dir/$name.part") || ! rename("$dir/$name.part", "$dir/$name")) {
+            @unlink("$dir/$name.part");
+            throw new \RuntimeException('cannot write logo');
+        }
+
+        return ['file' => 'media/shop/'.$name, 'w' => imagesx($image), 'h' => imagesy($image)];
+    }
+
+    public function dropLogo(?string $file): void
+    {
+        if ($file) {
+            @unlink(config('lot.media_dir').'/shop/'.basename($file));
+        }
+    }
+
+    /** Decodes a picture somebody sent, upright and no larger than maxSide. */
+    private function open(UploadedFile $file, int $maxSide): GdImage
+    {
+        ini_set('memory_limit', '256M'); // a 16-megapixel picture needs 64 MB open, twice while it is resized
         $info = @getimagesize($file->getRealPath());
         if (! $info || ! in_array($info[2], [IMAGETYPE_JPEG, IMAGETYPE_PNG, IMAGETYPE_WEBP], true)) {
             $this->fail('เปิดรูปนี้ไม่ได้ ใช้ไฟล์ JPG, PNG หรือ WebP');
@@ -36,7 +67,7 @@ class Pictures
             $this->fail('รูปนี้เสียหรืออ่านไม่ได้ ลองถ่ายใหม่');
         }
 
-        return $this->write($car, $this->shrink($this->upright($image, $file, $info[2]), $maxSide));
+        return $this->shrink($this->upright($image, $file, $info[2]), $maxSide);
     }
 
     public function write(Car $car, GdImage $image, int $quality = 82): CarFile

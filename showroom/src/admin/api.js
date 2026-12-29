@@ -8,7 +8,7 @@ async function call(method, path, body, { timeout = 30000 } = {}) {
   let j = null; if (/json/.test(r.headers.get('content-type') || '')) j = await r.json().catch(() => null); if (!r.ok || !j) throw new Fail(r.status === 422 && j?.errors ? Object.values(j.errors)[0][0] : j?.message && r.status !== 500 ? j.message : r.status === 413 ? 'ไฟล์ใหญ่เกินไป' : 'หลังบ้านยังไม่พร้อม ลองใหม่อีกครั้ง', { status: r.status, errors: Object.fromEntries(Object.entries(j?.errors || {}).map(([k, v]) => [k, v[0]])), code: j?.code || '' }); return j;
 }
 
-export const S = { cars: new Map(), disk: { used: 0, max: 1 }, shapes: null };
+export const S = { cars: new Map(), disk: { used: 0, max: 1 }, shapes: null, logo: null };
 let line = Promise.resolve(); const queue = (f) => { const p = line.then(f, f); line = p.catch(() => {}); return p; };
 const fill = (f, facts) => { for (const k in facts) { const v = facts[k]; if (v === undefined) continue; if (Array.isArray(v)) v.forEach((x) => f.append(k + '[]', x)); else f.append(k, v === true ? '1' : v === false ? '0' : v ?? ''); } return f; };
 const keep = (j) => { if (j.car) S.cars.set(j.car.key, j.car); return j.car; };
@@ -16,7 +16,7 @@ const keep = (j) => { if (j.car) S.cars.set(j.car.key, j.car); return j.car; };
 async function stubborn(f) { for (let k = 0; ; k++) try { return await f(); } catch (e) { if (k > 1 || !(e.code === 'offline' || e.status === 429 || e.status >= 502)) throw e; await new Promise((r) => setTimeout(r, 1500 * (k + 1) ** 2)); } }
 
 export const api = {
-  async list() { const j = await call('GET', 'cars'); S.cars = new Map(j.cars.map((c) => [c.key, c])); S.disk = j.disk; return j.cars; },
+  async list() { const j = await call('GET', 'cars'); S.cars = new Map(j.cars.map((c) => [c.key, c])); S.disk = j.disk; S.logo = j.logo || null; return j.cars; },
   one: async (key) => keep(await call('GET', 'cars/' + key)),
   create: (facts) => queue(async () => keep(await call('POST', 'cars', facts))),
   save: (key, facts) => queue(async () => keep(await call('PUT', 'cars/' + key, { ...facts, version: S.cars.get(key).version }))),
@@ -35,6 +35,8 @@ export const api = {
   dropScan: (id) => queue(async () => keep(await call('DELETE', 'scans/' + id))),
   packs: async () => (await call('GET', 'packs')).packs,
   importPack: (id) => queue(async () => keep(await call('POST', 'packs/' + encodeURIComponent(id)))),
+  setLogo: async (blob) => { const f = new FormData(); f.append('file', blob, 'logo.png'); S.logo = (await call('POST', 'logo', f, { timeout: 60000 })).logo; },
+  dropLogo: async () => { S.logo = (await call('DELETE', 'logo')).logo; },
   shapes: async (again) => (S.shapes && !again ? S.shapes : (S.shapes = (await call('GET', 'shapes')).shapes)),
   addShape: async (form) => { const { shape } = await call('POST', 'shapes', form, { timeout: 60000 }); S.shapes = null; return shape; },
   dropShape: async (id) => (S.shapes = (await call('DELETE', 'shapes/' + id)).shapes),

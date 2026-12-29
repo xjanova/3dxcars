@@ -12,6 +12,8 @@ export function matrix(c) {
   const M = new Float64Array(12), T = (v) => -(v[0] * ox + v[1] * oy + v[2] * oz), tr = T(R), tu = T(U), tf = T(F), v0 = c.asp / 2;
   for (let i = 0; i < 3; i++) { M[i] = c.f * R[i] + .5 * F[i]; M[4 + i] = -c.f * U[i] + v0 * F[i]; M[8 + i] = F[i]; } M[3] = c.f * tr + .5 * tf; M[7] = -c.f * tu + v0 * tf; M[11] = tf; return M;
 }
+/** Metres from the middle of a car this long to somebody who sees all of it from the side. The camera's outline asks for it, the scanner starts its search there. */
+export const stance = (length, f) => clamp(length * f / .74 + .9, 4.2, 9);
 export const eye = (c) => [Math.cos(c.a) * c.d + (c.x || 0), c.h, Math.sin(c.a) * c.d + (c.z || 0)];
 
 /** Fills the outline of a mesh seen by M into out (W x H, one value per pixel). s stretches the mesh first. */

@@ -3,9 +3,9 @@
 import { matrix, bounds } from './geo.js';
 
 const CELL = .012, WIDE = .34, TALL = .15; // a Thai plate, metres
-/** @returns per view: list of [x, y, w, h] in parts of the picture */
+/** @returns per view: list of [x, y, w, h, then the four corners of the plate as it leans there: top left, top right, bottom right, bottom left], all in parts of the picture */
 export function plates(views, body, pics, W, H) {
-  const b = bounds(body), out = views.map(() => []), nz = Math.round(1.1 / CELL), y0 = .2, pw = Math.round(WIDE / CELL), ph = Math.round(TALL / CELL);
+  const b = bounds(body), out = views.map(() => []), all = views.map(() => []), nz = Math.round(1.1 / CELL), y0 = .2, pw = Math.round(WIDE / CELL), ph = Math.round(TALL / CELL);
   for (const end of [1, -1]) {
     const ny = Math.round((end > 0 ? .85 : 1.25) / CELL), deep = surface(body, end, b, y0, ny), sum = new Float32Array(ny * nz); let used = 0;
     const facing = views.map((v) => { const cx = Math.cos(v.cam.a) * v.cam.d - (end > 0 ? b[3] : b[0]), cz = Math.sin(v.cam.a) * v.cam.d; return end * cx / Math.hypot(cx, cz); }), at = (M, y, z) => { const x = deep[Math.max(0, Math.min(ny - 1, Math.round((y - y0) / CELL)))], w = M[8] * x + M[9] * y + M[10] * z + M[11]; return [(M[0] * x + M[1] * y + M[2] * z + M[3]) / w, (M[4] * x + M[5] * y + M[6] * z + M[7]) / w, w]; };
@@ -18,10 +18,11 @@ export function plates(views, body, pics, W, H) {
     });
     if (!used) continue; let top = -1e9, tr = 0, tc = 0; for (let r = 3; r < ny - ph - 3; r++) for (let c = 3; c < nz - pw - 3; c++) if (sum[r * nz + c] > top) { top = sum[r * nz + c]; tr = r; tc = c; }
     const py = y0 + (tr + ph / 2) * CELL, pz = -.55 + (tc + pw / 2) * CELL, hy = TALL * .85, hz = WIDE * .70;
-    views.forEach((v, k) => { if (facing[k] < .16) return; const M = matrix(v.cam), q = [[-1, -1], [-1, 1], [1, -1], [1, 1]].map(([a, c]) => at(M, py + a * hy, pz + c * hz)); const xs = q.map((p) => p[0]), ys = q.map((p) => p[1] * W / H), bx = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)].map((t) => Math.max(0, Math.min(1, t))); if (bx[2] - bx[0] > .004 && bx[3] - bx[1] > .004) out[k].push([bx[0], bx[1], bx[2] - bx[0], bx[3] - bx[1]].map((t) => +t.toFixed(4))); });
+    const lean = views.map(() => null); views.forEach((v, k) => { out[k].length = 0; if (facing[k] < .16) return; const M = matrix(v.cam), q = [[-1, -1], [-1, 1], [1, -1], [1, 1]].map(([a, c]) => at(M, py + a * hy, pz + c * hz)); const xs = q.map((p) => p[0]), ys = q.map((p) => p[1] * W / H), bx = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)].map((t) => Math.max(0, Math.min(1, t))); if (bx[2] - bx[0] > .004 && bx[3] - bx[1] > .004) out[k].push([bx[0], bx[1], bx[2] - bx[0], bx[3] - bx[1]].map((t) => +t.toFixed(4))); const w0 = Math.min(...xs), h0 = Math.min(...ys), w1 = Math.max(...xs) - w0, h1 = Math.max(...ys) - h0, r = (i) => [(xs[i] - w0) / w1, (ys[i] - h0) / h1], [tl, tr] = xs[2] < xs[3] ? [2, 3] : [3, 2]; lean[k] = [r(tl), r(tr), r(tr - 2), r(tl - 2)]; });
     // the picture that looks straight at the plate shows what it looks like; the slanted ones are searched for that
-    const k0 = facing.indexOf(Math.max(...facing)), mine = out[k0].pop(); if (!mine) continue; const first = settle(mine, pics[k0], views[k0].mask, W, H), face = cells(patch(pics[k0], views[k0].mask, W, H, first, 0), first, .13, .16); out[k0].push(first); views.forEach((v, k) => { if (k === k0 || facing[k] < .16 || !out[k].length) return; const b = out[k].pop(), f = facing[k] > .93 ? settle(b, pics[k], v.mask, W, H) : null; out[k].push(...(find(face, b, first, facing[k], pics[k], v.mask, W, H) || [f || b])); });
-  } return out.map((l, k) => l.map((b) => trim(b, views[k].mask, W, H)));
+    const k0 = facing.indexOf(Math.max(...facing)), mine = out[k0].pop(); if (!mine) { out.forEach((l) => (l.length = 0)); continue; } const first = settle(mine, pics[k0], views[k0].mask, W, H), face = cells(patch(pics[k0], views[k0].mask, W, H, first, 0), first, .13, .16); out[k0].push(first); views.forEach((v, k) => { if (k === k0 || facing[k] < .16 || !out[k].length) return; const b = out[k].pop(), f = facing[k] > .93 ? settle(b, pics[k], v.mask, W, H) : null; out[k].push(...(find(face, b, first, facing[k], pics[k], v.mask, W, H) || [f || b])); });
+    out.forEach((l, k) => l.forEach((b) => { const c = trim(b, views[k].mask, W, H); all[k].push([...c, ...(lean[k] || []).flatMap(([u, v]) => [c[0] + u * c[2], c[1] + v * c[3]].map((t) => +t.toFixed(4)))]); }));
+  } return all;
 }
 /** Not past the outline of the car: ground blurred into the bumper would show on the 3D car. */
 function trim([x, y, w, h], mask, W, H) {

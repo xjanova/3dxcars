@@ -17,14 +17,17 @@ class Car extends Model
     /** Everything the form can change. */
     public const FACTS = [
         'brand', 'model', 'year', 'is_new', 'kind', 'km', 'price', 'was_price', 'color', 'fuel', 'gear', 'drive', 'seats', 'engine',
-        'specs', 'tags', 'pitch', 'shape', 'paint', 'colors', 'slot', 'status',
+        'specs', 'tags', 'pitch', 'shape', 'paint', 'colors', 'slot', 'status', 'plate',
     ];
 
     public const PARTS = ['spots', 'checks', 'photos', 'spins', 'scans.shape', 'panos'];
 
+    /** What visitors see where the number plate was. */
+    public const PLATE = ['blur' => 'เบลอ', 'logo' => 'ปิดด้วยโลโก้', 'show' => 'ไม่ปิด'];
+
     protected $guarded = [];
 
-    protected $attributes = ['status' => 'draft', 'version' => 1, 'is_new' => false, 'interactive' => false, 'sample' => false, 'faces_checked' => false];
+    protected $attributes = ['status' => 'draft', 'version' => 1, 'is_new' => false, 'interactive' => false, 'sample' => false, 'faces_checked' => false, 'plate' => 'blur'];
 
     protected function casts(): array
     {

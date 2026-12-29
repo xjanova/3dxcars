@@ -6,6 +6,7 @@ use App\Http\Requests\CarRequest;
 use App\Models\Car;
 use App\Models\CarFile;
 use App\Models\CarRevision;
+use App\Models\Setting;
 use App\Services\Garage;
 use App\Services\LotFeed;
 use App\Services\Packs;
@@ -19,6 +20,7 @@ class CarController
     {
         return response()->json([
             'cars' => Car::withTrashed()->full()->orderByDesc('updated_at')->orderByDesc('id')->get()->map($this->show(...)),
+            'logo' => Setting::read(LogoController::KEY),
             'disk' => ['used' => (int) CarFile::sum('bytes'), 'max' => config('lot.max_media_bytes')],
         ]);
     }
@@ -86,7 +88,7 @@ class CarController
         $c->loadMissing(['spots']);
 
         return ['key' => $c->id, 'version' => $c->version, 'faces_checked' => $c->faces_checked, 'deleted' => $c->trashed(), 'updated' => $c->updated_at?->toIso8601ZuluString(), 'created' => $c->created_at?->toIso8601ZuluString(),
-            'photo_ids' => $c->photos->sortByDesc('cover')->pluck('id')->values(),
-            'scan_id' => $c->scans->first()?->id, 'scan_views' => $c->scans->first()?->views] + $this->feed->car($c);
+            'plate' => $c->plate, 'photo_ids' => $c->photos->sortByDesc('cover')->pluck('id')->values(), 'photo_hidden' => $c->photos->sortByDesc('cover')->pluck('hidden')->values(),
+            'scan_id' => $c->scans->first()?->id, 'scan_views' => $c->scans->first()?->views, 'scan_shape' => $c->scans->first()?->shape_id] + $this->feed->car($c);
     }
 }

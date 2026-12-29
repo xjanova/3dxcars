@@ -66,7 +66,7 @@ class PhotoController
     {
         $in = $this->check($request, [
             'title' => ['sometimes', 'nullable', 'string', 'max:60'], 'note' => ['sometimes', 'nullable', 'string', 'max:200'], 'warn' => ['sometimes', 'boolean'], 'cover' => ['sometimes', 'boolean'],
-            'file' => ['sometimes', 'file', 'max:15360'], 'was' => ['required_with:file', 'string', 'max:160'],
+            'file' => ['sometimes', 'file', 'max:15360'], 'was' => ['required_with:file', 'string', 'max:160'], 'hidden' => ['sometimes', 'json', 'max:4000'],
         ] + self::PIN);
         $file = $request->hasFile('file') ? $this->pictures->store(Car::findOrFail($photo->car_id), $request->file('file'), $photo->section === 'around' ? 1440 : Pictures::MAX_SIDE) : null;
         $car = $this->orDrop([$file], fn () => $this->garage->pictures($photo->car_id, 'photo', function (Car $car) use ($photo, $in, $file) {
@@ -83,6 +83,9 @@ class PhotoController
                 if (str_starts_with($old, $this->pictures->base($car))) {
                     $this->pictures->retire($car, basename($old));
                 }
+            }
+            if ($file && isset($in['hidden'])) {
+                $photo->hidden = $this->hidden($in['hidden']);
             }
             if (! empty($in['cover'])) {
                 $car->photos()->whereKeyNot($photo->id)->update(['cover' => false]);
@@ -208,15 +211,16 @@ class PhotoController
             'size' => ['required', 'array', 'size:3'], 'size.*' => ['numeric', 'between:0.5,20'], 'quality' => ['required', 'integer', 'between:0,100'], 'paint' => ['nullable', 'regex:/^#[0-9a-f]{6}$/'],
             'views' => ['required', 'array', 'between:4,36'], 'views.*.photo' => ['required', 'integer', 'distinct'], 'views.*.deg' => ['required', 'integer', 'between:0,359'], 'views.*.odd' => ['sometimes', 'boolean'], 'views.*.fit' => ['required', 'integer', 'between:0,100'],
             'views.*.flaw' => ['sometimes', Rule::in(['soft', 'cut', 'dark', 'busy'])], 'borrowed' => ['sometimes', 'array', 'max:12'], 'borrowed.*' => ['integer', 'between:0,359'],
-            'version' => ['required', 'integer'],
+            'version' => ['required', 'integer'], 'plates' => ['sometimes', 'json', 'max:30000'],
         ]);
+        $plates = json_decode($in['plates'] ?? '[]', true); // where the scanner thinks the number plate is, one list for each view
         $stale = 'รูปรอบคันเปลี่ยนไประหว่างสร้าง 3 มิติ กดสร้างใหม่อีกครั้ง';
         if ((int) $in['version'] !== $car->version) { // saves storing files for nothing; asked again below, where nobody can get in between
             $this->stale($stale);
         }
         $mesh = $this->pictures->keep($car, $request->file('mesh'), '3DX1');
         $skin = $this->pictures->store($car, $request->file('skin'), 4096);
-        $car = $this->orDrop([$mesh, $skin], fn () => $this->garage->pictures($car->id, 'scan', function (Car $car) use ($in, $mesh, $skin, $stale) {
+        $car = $this->orDrop([$mesh, $skin], fn () => $this->garage->pictures($car->id, 'scan', function (Car $car) use ($in, $mesh, $skin, $stale, $plates) {
             // a photo blurred or retaken while the shape was being made would come back inside it
             if ((int) $in['version'] !== $car->version || $car->photos()->where('section', 'around')->whereIn('id', array_column($in['views'], 'photo'))->count() !== count($in['views'])) {
                 $this->stale($stale);
@@ -224,7 +228,7 @@ class PhotoController
             $this->strip($car);
             $car->scans()->create([
                 'shape_id' => $in['shape_id'] ?? null, 'kind' => $in['kind'], 'mesh' => $mesh->name, 'skin' => $skin->name, 'size' => array_map('floatval', $in['size']), 'quality' => $in['quality'], 'paint' => $in['paint'] ?? '',
-                'views' => array_map(fn ($v) => ['photo' => (int) $v['photo'], 'deg' => (int) $v['deg'], 'fit' => (int) $v['fit']] + (empty($v['odd']) ? [] : ['odd' => true]) + (empty($v['flaw']) ? [] : ['flaw' => $v['flaw']]), array_values($in['views'])),
+                'views' => array_map(fn ($v, $i) => ['photo' => (int) $v['photo'], 'deg' => (int) $v['deg'], 'fit' => (int) $v['fit']] + (empty($v['odd']) ? [] : ['odd' => true]) + (empty($v['flaw']) ? [] : ['flaw' => $v['flaw']]) + (($p = $this->boxes($plates[$i] ?? null)) ? ['plate' => $p] : []), array_values($in['views']), array_keys(array_values($in['views']))),
                 'borrowed' => array_map('intval', array_values($in['borrowed'] ?? [])),
             ]);
             $this->spins->fromPhotos($car);
@@ -265,6 +269,26 @@ class PhotoController
             }
             throw $e;
         }
+    }
+
+    /** How the plate was covered in a picture. Anything that is not the shape we know becomes nothing. */
+    private function hidden(string $json): ?array
+    {
+        $h = json_decode($json, true);
+        if (! is_array($h) || ! in_array($h['as'] ?? null, ['blur', 'logo'], true)) {
+            return null;
+        }
+        $logo = $h['logo'] ?? null;
+
+        return ['as' => $h['as'], 'at' => $this->boxes($h['at'] ?? null)] + ($h['as'] === 'logo' && is_string($logo) && preg_match('#^media/shop/[a-z0-9]{16}\.webp$#', $logo) ? ['logo' => $logo] : []);
+    }
+
+    /** @return list<list<float>> x y width height in parts of the picture, then maybe its four corners */
+    private function boxes(mixed $l): array
+    {
+        $ok = fn ($b) => is_array($b) && in_array(count($b), [4, 12], true) && ! array_filter($b, fn ($v) => ! is_numeric($v) || abs($v) > 3);
+
+        return array_map(fn ($b) => $this->numbers($b, 4), array_slice(array_values(array_filter(is_array($l) ? $l : [], $ok)), 0, 8));
     }
 
     private function stale(string $message): never

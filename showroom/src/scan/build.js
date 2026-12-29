@@ -2,7 +2,7 @@
 import { features, cut, paintOf, spot, lift } from './cut.js';
 import { edges, land, worth, refine, template, matrix, raster, signed, overlap, clamp, TAU } from './fit.js';
 import { align, shadow } from './align.js';
-import { normals, bounds } from './geo.js';
+import { normals, bounds, stance } from './geo.js';
 
 export const NAMES = ['trek', 's7', 'x5', 'city', 'gt', 'van'], MIN = 6;
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a)), med = (l) => { const s = [...l].sort((a, b) => a - b); return s[s.length >> 1]; }, mean = (l) => l.reduce((a, b) => a + b, 0) / (l.length || 1);
@@ -21,7 +21,7 @@ export function solve(pics, shapes, skin, { exact, first, length, marks = [], mw
   const N = pics.length, big = pics[0]; if (N < MIN) throw new Error('few'); if (pics.some((p) => p.W !== big.W || p.H !== big.H)) throw new Error('size'); if (length) skin = sized(skin, length);
   // small pictures find the way, larger ones line it up
   const asp = big.H / big.W, W = 160 * (asp > 1 ? .8 : 1), H = Math.round(W * asp), f = asp < 1 ? .80 : .80 * 4 / 3, one = [1, 1, 1], V = pics.map((p, i) => { tick('look', i / N); const X = features(shrink(p.px, p.W, p.H, W, H), W, H); return { px: p.px, W: p.W, H: p.H, X, E: edges(X, W, H), a: p.a, sure: p.sure, hand: marks[i] && grow(marks[i], mw, Math.round(mw * asp), W, H), win: p.win }; }); spot(V, W, H).forEach((m, i) => { V[i].spot = m; });
-  const T = { skin: { p: skin.p, i: skin.lod } }; for (const n of ['trek', 's7', 'x5', 'van']) T[n] = template(shapes, n); for (const n in T) T[n].b = bounds(T[n]); const mesh = T.skin, known = V.every((v) => v.a !== undefined), base = (n, a) => ({ a, d: startAt(T[n], f), h: 1.5, yaw: 0, pitch: .12, roll: 0, f });
+  const T = { skin: { p: skin.p, i: skin.lod } }; for (const n of ['trek', 's7', 'x5', 'van']) T[n] = template(shapes, n); for (const n in T) T[n].b = bounds(T[n]); const mesh = T.skin, known = V.every((v) => v.a !== undefined), base = (n, a) => ({ a, d: stance(T[n].b[3] - T[n].b[0], f), h: 1.5, yaw: 0, pitch: .12, roll: 0, f });
 
   // 1. which way round is every picture?
   let order = V.map((v) => v.a);
@@ -92,7 +92,6 @@ export function twins(V, W, H, { gap = 58, near = 28 } = {}) {
 }
 
 /** Where a person stands so that the whole car fits the picture. */
-function startAt(t, f) { return clamp((t.b[3] - t.b[0]) * f / .74 + .9, 4.2, 9); }
 
 /** Whoever started the walk pointed at the front by eye. The rough shape knows better where straight ahead is, so all bearings turn together. */
 function aim(V, mesh, s, W, H) {

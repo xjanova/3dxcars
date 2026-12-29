@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Admin\CarController;
+use App\Http\Controllers\Admin\LogoController;
 use App\Http\Controllers\Admin\PhotoController;
 use App\Http\Controllers\Admin\ShapeController;
 use App\Http\Controllers\LotController;
@@ -29,6 +30,9 @@ Route::prefix('admin')->middleware(['admin', 'throttle:admin'])->group(function 
     Route::post('cars/{car}/places', [PhotoController::class, 'places'])->whereNumber('car');
     Route::post('cars/{car}/scan', [PhotoController::class, 'scan'])->whereNumber('car');
     Route::delete('scans/{scan}', [PhotoController::class, 'dropScan'])->whereNumber('scan');
+
+    Route::post('logo', [LogoController::class, 'store']);
+    Route::delete('logo', [LogoController::class, 'destroy']);
 
     Route::get('shapes', [ShapeController::class, 'index']);
     Route::post('shapes', [ShapeController::class, 'store']);

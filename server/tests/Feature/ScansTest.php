@@ -142,7 +142,7 @@ class ScansTest extends TestCase
         $s = $this->post('/api/admin/shapes', $in + ['file' => $file()])->assertCreated()->json('shape');
         $this->assertFileExists($this->media.'/'.substr($s['file'], 6));
         [$car, $ids] = $this->shot();
-        $this->scan($car, $ids, ['shape_id' => $s['id']])->assertCreated()->assertJsonPath('car.scan.credit.author', 'somebody');
+        $this->scan($car, $ids, ['shape_id' => $s['id']])->assertCreated()->assertJsonPath('car.scan_shape', $s['id'])->assertJsonPath('car.scan.credit.author', 'somebody');
         // out of the library, but the car still says who made the shape
         $this->deleteJson("/api/admin/shapes/$s[id]")->assertOk()->assertJsonCount(0, 'shapes');
         $this->getJson("/api/admin/cars/$car->id")->assertJsonPath('car.scan.credit.author', 'somebody');

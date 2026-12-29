@@ -143,6 +143,11 @@ class Garage
     private function apply(Car $car, array $in): void
     {
         $car->fill(Arr::only($in, Car::FACTS));
+        if ($car->exists && $car->isDirty('plate') && $car->getOriginal('plate') === 'show') {
+            // looked at while the plate was allowed to show: visitors wait until somebody has covered it
+            $car->photos()->reorder()->whereNull('hidden')->update(['checked' => false]);
+            $this->recheck($car);
+        }
         if ($car->exists && ! empty($in['faces_checked'])) {
             $car->photos()->reorder()->whereIn('path', $in['seen'] ?? [])->update(['checked' => true]);
             $this->recheck($car);
@@ -198,7 +203,7 @@ class Garage
         // Asked when the car goes in front of people, not on every later edit: pictures nobody has checked are left out of what visitors get anyway.
         $opens = ! in_array($car->getOriginal('status'), Car::PUBLIC, true) || ($car->slot && $car->isDirty('slot'));
         if ($car->exists && $opens && ! $car->faces_checked && ! $car->sample && $car->photos()->exists()) {
-            $miss['faces_checked'] = 'ตรวจว่าเบลอป้ายทะเบียนและใบหน้าในรูปแล้ว จากนั้นติ๊กยืนยัน';
+            $miss['faces_checked'] = 'ดูรูปให้ครบก่อน ว่าป้ายทะเบียนและใบหน้าเป็นแบบที่ต้องการแล้ว';
         }
         if ($car->slot && $car->isDirty(['slot', 'shape']) && ! $car->shape && ! ($car->exists && ($car->spins()->where('kind', 'closed')->exists() || $car->scans()->exists()))) {
             $miss['slot'] = 'รถที่ขึ้นลานต้องมีรูปรอบคัน หรือเลือกทรง 3 มิติก่อน';
@@ -231,6 +236,7 @@ class Garage
             }
             $say = fn ($v) => match (true) {
                 $k === 'status' => self::STATUS[$v] ?? '',
+                $k === 'plate' => Car::PLATE[$v] ?? '',
                 $k === 'is_new' => $v ? 'รถใหม่' : 'มือสอง',
                 in_array($k, ['price', 'was_price', 'km'], true) && $v !== null => number_format((int) $v),
                 $v === null || $v === [] || $v === '' => 'ว่าง',

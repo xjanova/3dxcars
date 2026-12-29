@@ -46,15 +46,15 @@ export class Maker {
       this.done = { ...out, kind: shape ? 'exact' : type }; this.wins = wins; this.ids = list.map((p) => p.id); this.shape = shape || null; this.live(); say('send', .1); return await this.send(version);
     } finally { this.busy = false; }
   }
-  /** wraps the same shape in the pictures as they are now */
-  async again({ tick = () => {} } = {}) {
-    const car = S.cars.get(this.key), list = lapOf(car), by = new Map(list.map((p) => [p.id, p])); if (!this.done || !this.w || list.length !== this.ids.length || this.ids.some((i) => !by.has(i))) return this.run({ shape: this.shape, keep: true, tick }); this.busy = true; const say = (s, t) => tick(STEPS[s], s === 'get' ? t * .4 : s === 'skin' ? .4 + t * .4 : .8, s);
+  /** Wraps the same shape in the pictures as they are now. After a reload nothing is in memory: then `shape` says what it was made from. */
+  async again({ shape, kind, tick = () => {} } = {}) {
+    const car = S.cars.get(this.key), list = lapOf(car), by = new Map(list.map((p) => [p.id, p])); if (!this.done || !this.w || list.length !== this.ids.length || this.ids.some((i) => !by.has(i))) return this.run({ shape: this.shape === undefined ? shape : this.shape, kind, keep: true, tick }); this.busy = true; const say = (s, t) => tick(STEPS[s], s === 'get' ? t * .4 : s === 'skin' ? .4 + t * .4 : .8, s);
     try { const version = car.version, shots = await this.bitmaps(this.ids.map((i) => by.get(i)), say); Object.assign(this.done, await this.ask({ job: 'wrap', shots }, shots, say)); this.live(); say('send', 1); return await this.send(version); } finally { this.busy = false; }
   }
   async send(version) {
-    const d = this.done, f = new FormData(); f.append('mesh', d.mesh, 'car.3dx'); f.append('skin', d.skin, d.skin.type === 'image/webp' ? 'skin.webp' : 'skin.jpg'); f.append('kind', d.kind); if (this.shape) f.append('shape_id', this.shape.id); d.size.forEach((v, i) => f.append(`size[${i}]`, v)); f.append('quality', Math.max(0, Math.min(100, d.quality))); f.append('paint', d.paint); f.append('version', version);
+    const d = this.done, f = new FormData(); f.append('mesh', d.mesh, 'car.3dx'); f.append('skin', d.skin, d.skin.type === 'image/webp' ? 'skin.webp' : 'skin.jpg'); f.append('kind', d.kind); if (this.shape) f.append('shape_id', this.shape.id); d.size.forEach((v, i) => f.append(`size[${i}]`, v)); f.append('quality', Math.max(0, Math.min(100, d.quality))); f.append('paint', d.paint); f.append('version', version); f.append('plates', JSON.stringify(this.ids.map((id) => this.platesFor(id))));
     d.views.forEach((v, i) => { f.append(`views[${i}][photo]`, this.ids[i]); f.append(`views[${i}][deg]`, v.deg); f.append(`views[${i}][fit]`, Math.max(0, Math.min(100, v.fit))); if (v.odd) f.append(`views[${i}][odd]`, '1'); if (v.flaw) f.append(`views[${i}][flaw]`, v.flaw); }); d.borrowed.forEach((v, i) => f.append(`borrowed[${i}]`, v)); return api.scan(this.key, f);
   }
-  platesFor(id) { const i = this.ids.indexOf(id); const w = this.wins?.[i], in1 = (v) => Math.max(0, Math.min(1, v)); return (this.done?.plates?.[i] || []).map((b) => { if (!w) return b; const x = in1((b[0] - w[0]) / (w[2] - w[0])), y = in1((b[1] - w[1]) / (w[3] - w[1])); return [x, y, in1((b[0] + b[2] - w[0]) / (w[2] - w[0])) - x, in1((b[1] + b[3] - w[1]) / (w[3] - w[1])) - y]; }).filter((b) => b[2] > .002 && b[3] > .002); }
+  platesFor(id) { const i = this.ids.indexOf(id); const w = this.wins?.[i], in1 = (v) => Math.max(0, Math.min(1, v)), out = (v, k) => +((v - w[k % 2]) / (w[2 + k % 2] - w[k % 2])).toFixed(4); return (this.done?.plates?.[i] || []).map((b) => { if (!w) return b; const x = in1((b[0] - w[0]) / (w[2] - w[0])), y = in1((b[1] - w[1]) / (w[3] - w[1])); return [x, y, in1((b[0] + b[2] - w[0]) / (w[2] - w[0])) - x, in1((b[1] + b[3] - w[1]) / (w[3] - w[1])) - y, ...b.slice(4).map(out)]; }).filter((b) => b[2] > .002 && b[3] > .002); }
   viewOf(id) { const i = this.ids.indexOf(id); if (i < 0 || !this.done) return null; const v = this.done.views[i], { W, H } = this.done; return this.wins?.[i] ? { ...v, ...crop(v.mask, W, H, this.wins[i]) } : { ...v, W, H }; }
 }

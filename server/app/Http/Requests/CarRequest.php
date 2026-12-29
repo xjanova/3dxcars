@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests;
 
+use App\Models\Car;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -11,7 +12,7 @@ class CarRequest extends FormRequest
         'brand' => 'ยี่ห้อ', 'model' => 'รุ่น', 'year' => 'ปีรถ', 'is_new' => 'สภาพ', 'kind' => 'ประเภทรถ', 'km' => 'เลขไมล์', 'price' => 'ราคาขาย', 'was_price' => 'ราคาก่อนลด',
         'color' => 'สีรถ', 'fuel' => 'เชื้อเพลิง', 'gear' => 'เกียร์', 'drive' => 'ระบบขับเคลื่อน', 'seats' => 'จำนวนที่นั่ง', 'engine' => 'เครื่องยนต์', 'specs' => 'จุดเด่น', 'tags' => 'คำค้น',
         'pitch' => 'คำแนะนำรถ', 'shape' => 'ทรง 3 มิติ', 'paint' => 'สีของโมเดล', 'colors' => 'สีที่เลือกได้', 'slot' => 'แท่นในลาน', 'status' => 'สถานะ', 'checks' => 'ผลตรวจ', 'spots' => 'จุดข้อมูลบนรถ',
-        'faces_checked' => 'การเบลอป้ายทะเบียน',
+        'faces_checked' => 'การตรวจป้ายทะเบียน', 'plate' => 'ป้ายทะเบียน',
     ];
 
     public function rules(): array
@@ -43,6 +44,7 @@ class CarRequest extends FormRequest
             'colors' => ['nullable', 'array', 'max:8'],
             'colors.*' => [Rule::in(config('lot.paints'))],
             'slot' => ['nullable', 'integer', 'between:1,'.config('lot.slots')],
+            'plate' => [Rule::in(array_keys(Car::PLATE))],
             'status' => [Rule::in(['draft', 'available', 'reserved', 'sold'])],
             // which pictures a person has just looked at, by file: one that arrived meanwhile, or changed, still waits
             'faces_checked' => ['boolean'],

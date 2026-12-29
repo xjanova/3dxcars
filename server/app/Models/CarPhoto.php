@@ -13,6 +13,6 @@ class CarPhoto extends Model
 
     protected function casts(): array
     {
-        return ['hot' => 'array', 'pin' => 'array', 'place' => 'array', 'warn' => 'boolean', 'cover' => 'boolean', 'checked' => 'boolean'];
+        return ['hot' => 'array', 'pin' => 'array', 'place' => 'array', 'hidden' => 'array', 'warn' => 'boolean', 'cover' => 'boolean', 'checked' => 'boolean'];
     }
 }
